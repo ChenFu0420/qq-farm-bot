@@ -1,0 +1,195 @@
+{
+  "groupId": "2026111707",
+  "activityId": "2026111708",
+  "cropItemId": 1032,
+  "seedItemId": 20307,
+  "baseSeedCount": 28,
+  "shareRewardCount": 4,
+  "activityCoinItemId": 1033,
+  "activityCoinRateBp": 10000,
+  "goldRateBp": 0,
+  "ownerCommissionActivityCoinRateBp": 200,
+  "ownerCommissionGoldRateBp": 0,
+  "basePriceTiers": [
+    {
+      "id": 1,
+      "name": "普通",
+      "min": 80,
+      "max": 120
+    },
+    {
+      "id": 2,
+      "name": "高价",
+      "min": 130,
+      "max": 170
+    },
+    {
+      "id": 3,
+      "name": "超高价",
+      "min": 180,
+      "max": 220
+    }
+  ],
+  "finalPriceTiers": [
+    {
+      "id": 1,
+      "name": "普通",
+      "min": 80,
+      "max": 235
+    },
+    {
+      "id": 2,
+      "name": "高价",
+      "min": 236,
+      "max": 395
+    },
+    {
+      "id": 3,
+      "name": "超高价",
+      "min": 396,
+      "max": 550
+    }
+  ],
+  "goods": [
+    {
+      "id": 1,
+      "name": "七彩花弦",
+      "items": [
+        {
+          "id": 204013,
+          "count": 1
+        }
+      ],
+      "price": 1000000,
+      "restrictionType": 2,
+      "restrictionTimes": 1,
+      "openDay": 0
+    },
+    {
+      "id": 2,
+      "name": "福气金豆礼包",
+      "items": [
+        {
+          "id": 101627,
+          "count": 1
+        }
+      ],
+      "price": 60000,
+      "restrictionType": 2,
+      "restrictionTimes": 28,
+      "openDay": 0
+    },
+    {
+      "id": 3,
+      "name": "金币果",
+      "items": [
+        {
+          "id": 20522,
+          "count": 1
+        }
+      ],
+      "price": 40000,
+      "restrictionType": 2,
+      "restrictionTimes": 40,
+      "openDay": 0
+    },
+    {
+      "id": 4,
+      "name": "经验蘑菇",
+      "items": [
+        {
+          "id": 20523,
+          "count": 1
+        }
+      ],
+      "price": 40000,
+      "restrictionType": 2,
+      "restrictionTimes": 40,
+      "openDay": 0
+    },
+    {
+      "id": 5,
+      "name": "有机化肥(1小时)",
+      "items": [
+        {
+          "id": 80011,
+          "count": 1
+        }
+      ],
+      "price": 8500,
+      "restrictionType": 2,
+      "restrictionTimes": 50,
+      "openDay": 0
+    },
+    {
+      "id": 6,
+      "name": "南瓜种子礼包",
+      "items": [
+        {
+          "id": 101620,
+          "count": 1
+        }
+      ],
+      "price": 28000,
+      "restrictionType": 2,
+      "restrictionTimes": 10,
+      "openDay": 0
+    },
+    {
+      "id": 7,
+      "name": "荷风种子礼包",
+      "items": [
+        {
+          "id": 101621,
+          "count": 1
+        }
+      ],
+      "price": 28000,
+      "restrictionType": 2,
+      "restrictionTimes": 10,
+      "openDay": 0
+    },
+    {
+      "id": 8,
+      "name": "千星种子礼包",
+      "items": [
+        {
+          "id": 101622,
+          "count": 1
+        }
+      ],
+      "price": 28000,
+      "restrictionType": 2,
+      "restrictionTimes": 10,
+      "openDay": 0
+    },
+    {
+      "id": 9,
+      "name": "萌宠种子礼包",
+      "items": [
+        {
+          "id": 101623,
+          "count": 1
+        }
+      ],
+      "price": 35000,
+      "restrictionType": 2,
+      "restrictionTimes": 10,
+      "openDay": 0
+    },
+    {
+      "id": 10,
+      "name": "化肥(1小时)",
+      "items": [
+        {
+          "id": 80001,
+          "count": 1
+        }
+      ],
+      "price": 7000,
+      "restrictionType": 2,
+      "restrictionTimes": 50,
+      "openDay": 0
+    }
+  ]
+}

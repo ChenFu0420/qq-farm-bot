@@ -8,6 +8,8 @@ import { stellarGameplay } from './stellar'
 import { weatherGameplay } from './weather'
 
 const gameplayModules: Record<ActivityGameplayKey, ActivityGameplayModule> = {
+  maple: { key: 'maple', defaultTab: 'maple', tabs: ['maple'] },
+  recall: { key: 'recall', defaultTab: 'recall', tabs: ['recall'] },
   muge: { key: 'muge', defaultTab: 'muge', tabs: ['muge'] },
   pet: petGameplay,
   wish: { key: 'wish', defaultTab: 'wish', tabs: ['wish'] },
@@ -25,6 +27,10 @@ function inferGameplayKey(activity: ActivityDirectoryItemDto): ActivityGameplayK
     return activity.detailTarget
   if (activity.gameplayKey)
     return activity.gameplayKey
+  if (activity.detailTarget === 'maple' || activity.activityIds.some(id => ['2026111707', '2026111708'].includes(id)))
+    return 'maple'
+  if (activity.detailTarget === 'recall' || activity.activityIds.some(id => ['2026111800', '2026111801'].includes(id)))
+    return 'recall'
   if (activity.detailTarget === 'pet' || activity.activityIds.some(id => ['2026090100', '2026090101', '2026090102', '2026090103'].includes(id)))
     return 'pet'
   if (activity.detailTarget === 'weather')
@@ -51,6 +57,10 @@ function inferGameplayKey(activity: ActivityDirectoryItemDto): ActivityGameplayK
     return 'charity'
 
   const name = activity.name.trim()
+  if (name.includes('以薯换福'))
+    return 'maple'
+  if (name.includes('故友重逢'))
+    return 'recall'
   if (name.includes('雨落成诗'))
     return 'weather'
   if (name.includes('鹊桥寄情'))

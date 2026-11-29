@@ -202,6 +202,10 @@ async function runDailyRoutines(force: boolean = false): Promise<void> {
         await performDailyMonthCardGift(force);
         await buyFreeGifts(force);
         await performDailyVipGift(force);
+        if (getAutomation().activity_daily_rewards !== false) {
+            await require('../services/maple-market-activity').performDailyMapleMarketAutomation(force);
+            await require('../services/friend-recall-activity').performDailyFriendRecallAutomation(force);
+        }
     } catch (e: any) {
         log('系统', `每日任务调度失败: ${e.message}`, { module: 'system', event: '每日任务', result: 'error' });
     }
@@ -601,6 +605,26 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
                         log('施肥', `保存配置后立即施肥失败: ${e.message}`, {
                             module: 'farm',
                             event: '施肥',
+                            result: 'error',
+                        });
+                    }
+                });
+            }
+
+            const prevActivityAuto = prevAuto?.activity_daily_rewards !== false;
+            const nextActivityAuto = nextAuto?.activity_daily_rewards !== false;
+            if (!prevActivityAuto && nextActivityAuto) {
+                workerScheduler.setTimeoutTask('activity_daily_immediate_after_save', 600, async () => {
+                    if (!loginReady || getAutomation().activity_daily_rewards === false) return;
+                    try {
+                        await runExclusiveAutomationTask('activity_daily_immediate', async () => {
+                            await require('../services/maple-market-activity').performDailyMapleMarketAutomation(true);
+                            await require('../services/friend-recall-activity').performDailyFriendRecallAutomation(true);
+                        });
+                    } catch (e: any) {
+                        log('活动', `保存配置后执行限时活动福利检测失败: ${e.message}`, {
+                            module: 'task',
+                            event: 'activity_daily',
                             result: 'error',
                         });
                     }
@@ -1232,6 +1256,18 @@ async function handleApiCall(msg: any): Promise<void> {
                     break;
                 case 'operateMugeActivity':
                     result = await require('../services/muge-activity').operateMugeActivity(args[0], args[1]);
+                    break;
+                case 'getMapleMarketActivity':
+                    result = await require('../services/maple-market-activity').getMapleMarketActivity(args[0]);
+                    break;
+                case 'operateMapleMarketActivity':
+                    result = await require('../services/maple-market-activity').operateMapleMarketActivity(args[0], args[1]);
+                    break;
+                case 'getFriendRecallActivity':
+                    result = await require('../services/friend-recall-activity').getFriendRecallActivity(args[0]);
+                    break;
+                case 'operateFriendRecallActivity':
+                    result = await require('../services/friend-recall-activity').operateFriendRecallActivity(args[0]);
                     break;
                 case 'getMilkTeaActivity':
                     result = await require('../services/milk-tea').getMilkTeaActivity(args[0], args[1]);

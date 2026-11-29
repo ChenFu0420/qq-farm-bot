@@ -56,6 +56,9 @@ cleanup.bat
 
 # Local protocol captures and generated runtime analysis
 protocol-captures/
+tools/raw-pkg/
+tools/json/
+tools/img/
 /docs/performance-analysis/
 
 /runtime/

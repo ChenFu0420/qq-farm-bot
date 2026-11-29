@@ -80,6 +80,19 @@ function mountCommerceRoutes(app: Application, ctx: AdminContext): void {
     app.get('/api/activities/milk-tea', withAccount((accountId: string, req: Request) => ctx.provider.getMilkTeaActivity(accountId, req.query.page || 'shop', req.query)));
     app.get('/api/activities/muge', withAccount((accountId: string) => ctx.provider.getMugeActivity(accountId)));
     app.post('/api/activities/muge/:action', withAccount((accountId: string, req: Request) => ctx.provider.operateMugeActivity(accountId, req.params.action, req.body)));
+    app.get('/api/activities/maple-market', withAccount((accountId: string, req: Request) => ctx.provider.getMapleMarketActivity(accountId, {
+        viewShopGid: req.query.viewShopGid === undefined ? undefined : String(req.query.viewShopGid),
+        includeLogs: req.query.includeLogs === 'true',
+    })));
+    app.post('/api/activities/maple-market/:action', withAccount((accountId: string, req: Request) => (
+        ctx.provider.operateMapleMarketActivity(accountId, req.params.action, req.body)
+    )));
+    app.get('/api/activities/friend-recall', withAccount((accountId: string, req: Request) => ctx.provider.getFriendRecallActivity(accountId, {
+        includeLists: req.query.includeLists !== 'false',
+    })));
+    app.post('/api/activities/friend-recall/:action', withAccount((accountId: string, req: Request) => (
+        ctx.provider.operateFriendRecallActivity(accountId, req.params.action)
+    )));
     app.post('/api/activities/milk-tea/:action', withAccount((accountId: string, req: Request) => ctx.provider.operateMilkTeaActivity(accountId, req.params.action, req.body)));
 
     app.get('/api/activities/share-reward/:activityId', withAccount((accountId: string, req: Request) => (

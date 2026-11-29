@@ -247,7 +247,7 @@ async function confirmClearStopped() {
 }
 
 // ==================== 策略设置 ====================
-const { settings, loading: settingsLoading, loadedAccountId } = storeToRefs(settingStore)
+const { settings, loading: settingsLoading, loadedAccountId, supportsPushChannels } = storeToRefs(settingStore)
 
 interface SeedOptionItem {
   seedId: number
@@ -892,6 +892,7 @@ const localAutomationSettings = ref({
     farm: false,
     farm_harvest_tiangong: true,
     task: false,
+    activity_daily_rewards: true,
     sell: true,
     friend: false,
     friend_auto_accept: true,
@@ -949,6 +950,7 @@ function syncLocalAutomationSettings() {
         farm: false,
         farm_harvest_tiangong: true,
         task: false,
+        activity_daily_rewards: true,
         sell: false,
         friend: false,
         friend_auto_accept: true,
@@ -982,6 +984,7 @@ function syncLocalAutomationSettings() {
         farm: false,
         farm_harvest_tiangong: true,
         task: false,
+        activity_daily_rewards: true,
         sell: false,
         friend: false,
         friend_auto_accept: true,
@@ -2419,8 +2422,8 @@ onBeforeUnmount(() => {
 
                 <PushChannelsManager
                   :config="localOffline"
-                  :saving="offlineSaving || settingStore.supportsPushChannels === null"
-                  :supports-channels="settingStore.supportsPushChannels !== false"
+                  :saving="offlineSaving || supportsPushChannels === null"
+                  :supports-channels="supportsPushChannels !== false"
                   @save-channel="handleSaveChannel"
                 />
 
@@ -2461,7 +2464,7 @@ onBeforeUnmount(() => {
                     variant="primary"
                     size="sm"
                     :loading="offlineSaving"
-                    :disabled="offlineTesting || settingStore.supportsPushChannels === null"
+                    :disabled="offlineTesting || supportsPushChannels === null"
                     @click="handleSaveOffline"
                   >
                     保存通知设置

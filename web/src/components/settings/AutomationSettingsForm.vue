@@ -211,6 +211,9 @@ const ranchFeedStages = [
               <BaseSwitch v-model="settings.automation.task" class="automation-setting-item" label="自动做任务" />
             </div>
             <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.activity_daily_rewards" class="automation-setting-item" label="自动领取限时活动福利" />
+            </div>
+            <div class="automation-setting-item">
               <BaseSwitch v-model="settings.automation.sell" class="automation-setting-item" label="自动卖果实" />
             </div>
             <div class="automation-setting-item">

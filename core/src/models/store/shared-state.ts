@@ -61,6 +61,7 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         friend_bad: true,
         friend_help_protect_dog_ignore_exp_limit: true,
         task: true,
+        activity_daily_rewards: true,
         fertilizer_gift: false,
         fertilizer_buy_organic: false,
         fertilizer_buy_normal: false,

@@ -43,6 +43,8 @@ async function loadProto(): Promise<void> {
         getResourcePath('proto', 'interactpb.proto'),
         getResourcePath('proto', 'activitypb.proto'),
         getResourcePath('proto', 'muge.proto'),
+        getResourcePath('proto', 'maple-market.proto'),
+        getResourcePath('proto', 'friend-recall.proto'),
         getResourcePath('proto', 'seasonpb.proto'),
         getResourcePath('proto', 'solartermspb.proto'),
         getResourcePath('proto', 'randomdroppb.proto'),
@@ -68,7 +70,11 @@ async function loadProto(): Promise<void> {
     types.EventMessage = root.lookupType('gatepb.EventMessage');
 
     types.AutumnOperateRequest = root.lookupType('gamepb.activitypb.AutumnOperateRequest');
-    for (const name of ['MugeListReply', 'MugeOperateRequest', 'MugeOperateReply']) {
+    for (const name of [
+        'MugeListReply', 'MugeOperateRequest', 'MugeOperateReply',
+        'MapleMarketListReply', 'MapleMarketGetGroupReply', 'MapleMarketOperateRequest', 'MapleMarketOperateReply',
+        'FriendRecallListReply', 'FriendRecallGetGroupReply', 'FriendRecallOperateRequest', 'FriendRecallOperateReply',
+    ]) {
         types[name] = root.lookupType(`gamepb.activitypb.${name}`);
     }
 

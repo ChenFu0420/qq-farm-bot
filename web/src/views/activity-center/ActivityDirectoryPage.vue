@@ -267,10 +267,12 @@ function activityDisplayName(activity: ActivityDirectoryItemDto) {
   return activity.gameplayKey === 'pet' ? '萌宠日记' : activity.name
 }
 function activityIconSrc(activity: ActivityDirectoryItemDto) {
+  if (activity.gameplayKey === 'maple' || activity.activityIds.some(id => ['2026111707', '2026111708'].includes(id)))
+    return '/activity-assets/maple-market/icon.png'
+  if (activity.gameplayKey === 'recall' || activity.activityIds.some(id => ['2026111800', '2026111801'].includes(id)))
+    return '/activity-assets/friend-recall/icon.png'
   if (activity.gameplayKey === 'muge')
     return '/activity-assets/muge/icon.png'
-  if (activity.activityIds.some(id => ['2026111800', '2026111801'].includes(id)))
-    return '/activity-assets/friend-recall/icon.png'
   if (activity.gameplayKey === 'pet')
     return '/activity-assets/pet-diary/S3Open_dog_1.png'
   if (activity.gameplayKey === 'milk')

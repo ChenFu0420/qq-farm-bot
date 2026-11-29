@@ -385,8 +385,13 @@ function buildActivityDirectory(windows: any[], season: any, shop: any, solarTer
         const id = String(window?.id || '').trim();
         if (!id) continue;
         const shareInstance = shareRewardInstances.find(entry => entry.activityId === id);
-        const placeholder = pendingContent.activities.find(entry => entry.activityIds.includes(id));
-        const name = shareInstance?.title || String(window?.name || '').trim() || placeholder?.name || `活动 ${id}`;
+        const placeholder = pendingContent.activities.find((entry: { name: string; activityIds: string[] }) => entry.activityIds.includes(id));
+        const knownName = ['2026111707', '2026111708'].includes(id)
+            ? '以薯换福'
+            : ['2026111800', '2026111801'].includes(id)
+                ? '故友重逢'
+                : '';
+        const name = shareInstance?.title || String(window?.name || '').trim() || placeholder?.name || knownName || `活动 ${id}`;
         const startTime = Number(window?.beginTime) || 0;
         const endTime = Number(window?.endTime) || 0;
         const group = groups.find((entry: any) => (
