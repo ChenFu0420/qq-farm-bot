@@ -205,6 +205,8 @@ async function runDailyRoutines(force: boolean = false): Promise<void> {
         if (getAutomation().activity_daily_rewards !== false) {
             await require('../services/maple-market-activity').performDailyMapleMarketAutomation(force);
             await require('../services/friend-recall-activity').performDailyFriendRecallAutomation(force);
+            await require('../services/travel-activity').performDailyTravelAutomation(force);
+            await require('../services/close-friend-activity').performDailyCloseFriendAutomation(force);
         }
     } catch (e: any) {
         log('系统', `每日任务调度失败: ${e.message}`, { module: 'system', event: '每日任务', result: 'error' });
@@ -620,6 +622,8 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
                         await runExclusiveAutomationTask('activity_daily_immediate', async () => {
                             await require('../services/maple-market-activity').performDailyMapleMarketAutomation(true);
                             await require('../services/friend-recall-activity').performDailyFriendRecallAutomation(true);
+                            await require('../services/travel-activity').performDailyTravelAutomation(true);
+                            await require('../services/close-friend-activity').performDailyCloseFriendAutomation(true);
                         });
                     } catch (e: any) {
                         log('活动', `保存配置后执行限时活动福利检测失败: ${e.message}`, {
@@ -1268,6 +1272,18 @@ async function handleApiCall(msg: any): Promise<void> {
                     break;
                 case 'operateFriendRecallActivity':
                     result = await require('../services/friend-recall-activity').operateFriendRecallActivity(args[0]);
+                    break;
+                case 'getTravelActivity':
+                    result = await require('../services/travel-activity').getTravelActivity(args[0]);
+                    break;
+                case 'operateTravelActivity':
+                    result = await require('../services/travel-activity').operateTravelActivity(args[0], args[1]);
+                    break;
+                case 'getCloseFriendState':
+                    result = await require('../services/close-friend-activity').getCloseFriendState(args[0]);
+                    break;
+                case 'operateCloseFriend':
+                    result = await require('../services/close-friend-activity').operateCloseFriend(args[0], args[1]);
                     break;
                 case 'getMilkTeaActivity':
                     result = await require('../services/milk-tea').getMilkTeaActivity(args[0], args[1]);

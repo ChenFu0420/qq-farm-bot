@@ -93,6 +93,19 @@ function mountCommerceRoutes(app: Application, ctx: AdminContext): void {
     app.post('/api/activities/friend-recall/:action', withAccount((accountId: string, req: Request) => (
         ctx.provider.operateFriendRecallActivity(accountId, req.params.action)
     )));
+    app.get('/api/activities/travel', withAccount((accountId: string, req: Request) => ctx.provider.getTravelActivity(accountId, {
+        includeDiaries: req.query.includeDiaries === 'true',
+        includeInbox: req.query.includeInbox !== 'false',
+    })));
+    app.post('/api/activities/travel/:action', withAccount((accountId: string, req: Request) => (
+        ctx.provider.operateTravelActivity(accountId, req.params.action, req.body)
+    )));
+    app.get('/api/activities/close-friend', withAccount((accountId: string, req: Request) => ctx.provider.getCloseFriendState(accountId, {
+        includeCandidates: req.query.includeCandidates !== 'false',
+    })));
+    app.post('/api/activities/close-friend/:action', withAccount((accountId: string, req: Request) => (
+        ctx.provider.operateCloseFriend(accountId, req.params.action, req.body)
+    )));
     app.post('/api/activities/milk-tea/:action', withAccount((accountId: string, req: Request) => ctx.provider.operateMilkTeaActivity(accountId, req.params.action, req.body)));
 
     app.get('/api/activities/share-reward/:activityId', withAccount((accountId: string, req: Request) => (

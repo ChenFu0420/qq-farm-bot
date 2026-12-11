@@ -1,0 +1,204 @@
+syntax = "proto3";
+package gamepb.closefriendpb;
+
+import "corepb.proto";
+import "avatarframepb.proto";
+
+// 密友系统（gamepb.closefriendpb.CloseFriendService）
+
+message SimpleMonthCardInfo {
+    int64 goods_id = 1;
+    int64 expire_time = 2;
+}
+
+message IntimacyRelation {
+    int32 relation_type = 1; // 1=恋人, 2=姐妹, 3=兄弟, 4=农友
+    int64 level = 2;
+    int64 intimacy = 3;
+}
+
+message SocialStats {
+    int64 close_friend_days = 1;
+    int64 total_steal_item_num = 2;
+    int64 total_help_count = 3;
+    int64 total_put_social_item_count = 4;
+}
+
+message CloseFriendPrivilegeSetting {
+    bool disable_help_plant = 1;
+    bool disable_help_harvest = 2;
+}
+
+message CloseFriend {
+    int64 gid = 1;
+    int32 relation_type = 2;
+    string name = 3;
+    string avatar_url = 4;
+    string remark = 5;
+    int64 level = 6;
+    int64 intimacy = 7;
+    int64 week_intimacy_remain = 8;
+    int64 intimacy_limit_tip_dismissed_ts = 9;
+    bool reward_claimable = 10;
+    SocialStats social_stats = 11;
+    int64 player_level = 12;
+    repeated gamepb.avatarframepb.AvatarFrame equip_avatar_frames = 13;
+    repeated SimpleMonthCardInfo month_cards = 14;
+    CloseFriendPrivilegeSetting privilege_setting = 15;
+}
+
+message CloseFriendCandidate {
+    int64 gid = 1;
+    string name = 2;
+    string avatar_url = 3;
+    int64 intimacy = 4;
+    bool applied = 5;
+    int64 reject_cooldown_until = 6;
+    int64 player_level = 7;
+    repeated gamepb.avatarframepb.AvatarFrame equip_avatar_frames = 8;
+    repeated SimpleMonthCardInfo month_cards = 9;
+}
+
+message CloseFriendApplication {
+    int64 gid = 1;
+    string name = 2;
+    string avatar_url = 3;
+    int32 apply_type = 4;
+    int32 relation_type = 5;
+    int64 applied_at = 6;
+    bool is_new = 7;
+    int64 player_level = 8;
+    repeated gamepb.avatarframepb.AvatarFrame equip_avatar_frames = 9;
+    repeated SimpleMonthCardInfo month_cards = 10;
+}
+
+message GetCloseFriendsRequest {
+    repeated uint32 gids = 1;
+}
+message GetCloseFriendsReply {
+    repeated CloseFriend close_friends = 1;
+    bool has_unread_candidates = 2;
+    bool is_open = 3;
+}
+
+message GetCloseFriendCandidatesRequest {}
+message GetCloseFriendCandidatesReply {
+    repeated CloseFriendCandidate candidates = 1;
+}
+
+message MarkCloseFriendCandidatesViewedRequest {}
+message MarkCloseFriendCandidatesViewedReply {}
+
+message ApplyCloseFriendRequest {
+    int64 gid = 1;
+    int32 relation_type = 2;
+}
+message ApplyCloseFriendReply {}
+
+message AcceptCloseFriendRequest {
+    int64 gid = 1;
+}
+message AcceptCloseFriendReply {
+    CloseFriend close_friend = 1;
+}
+
+message RejectCloseFriendRequest {
+    int64 gid = 1;
+}
+message RejectCloseFriendReply {}
+
+message DissolveCloseFriendRequest {
+    int64 gid = 1;
+    int64 check = 2;
+}
+message DissolveCloseFriendReply {
+    bool can_dissolve_direct = 1;
+    int32 result = 2;
+}
+
+message AcceptCloseFriendDissolveRequest {
+    int64 gid = 1;
+}
+message AcceptCloseFriendDissolveReply {
+    CloseFriend close_friend = 1;
+}
+
+message RejectCloseFriendDissolveRequest {
+    int64 gid = 1;
+}
+message RejectCloseFriendDissolveReply {}
+
+message GetCloseFriendApplicationsRequest {}
+message GetCloseFriendApplicationsReply {
+    repeated CloseFriendApplication applications = 1;
+}
+
+message MarkCloseFriendApplicationsViewedRequest {
+    repeated uint32 from_gids = 1;
+}
+message MarkCloseFriendApplicationsViewedReply {}
+
+message SetCloseFriendRemarkRequest {
+    int64 gid = 1;
+    string remark = 2;
+}
+message SetCloseFriendRemarkReply {}
+
+message ClaimCloseFriendRewardRequest {
+    int64 gid = 1;
+    int64 old_level = 2;
+    int64 new_level = 3;
+}
+message ClaimCloseFriendRewardReply {
+    repeated corepb.Item rewards = 1;
+    repeated uint32 unlocked_privilege_ids = 2;
+}
+
+message SetCloseFriendPrivilegeSettingRequest {
+    int64 gid = 1;
+    bool disable_help_plant = 2;
+    bool disable_help_harvest = 3;
+}
+message SetCloseFriendPrivilegeSettingReply {
+    CloseFriendPrivilegeSetting setting = 1;
+}
+
+message FriendUserInfo {
+    int64 gid = 1;
+    string op_nickname = 2;
+    string op_avatar_url = 3;
+    int64 level = 4;
+    repeated gamepb.avatarframepb.AvatarFrame equip_avatar_frames = 5;
+    repeated SimpleMonthCardInfo month_cards = 6;
+    IntimacyRelation intimacy_relation = 7;
+}
+
+message CloseFriendLevelRewardRecord {
+    FriendUserInfo user_info = 1;
+    int64 old_level = 2;
+    int64 new_level = 3;
+    int64 record_time = 4;
+}
+
+message InteractRecord {
+    FriendUserInfo user_info = 1;
+    int64 time = 2;
+    int64 interact_type = 3;
+    int64 count = 4;
+    int64 help_plant_coin_value = 5;
+}
+
+message GetCloseFriendInteractionsRequest {
+    int32 global_scene_id = 1;
+}
+message GetCloseFriendInteractionsReply {
+    repeated CloseFriendLevelRewardRecord reward_record = 1;
+    repeated InteractRecord records = 2;
+    bool has_unread_interaction = 3;
+    bool has_reward = 4;
+}
+
+message MarkCloseFriendInteractionsViewedRequest {
+    int32 global_scene_id = 1;
+}
+message MarkCloseFriendInteractionsViewedReply {}

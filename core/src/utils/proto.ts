@@ -45,6 +45,10 @@ async function loadProto(): Promise<void> {
         getResourcePath('proto', 'muge.proto'),
         getResourcePath('proto', 'maple-market.proto'),
         getResourcePath('proto', 'friend-recall.proto'),
+        getResourcePath('proto', 'growth-fund.proto'),
+        getResourcePath('proto', 'travelpb.proto'),
+        getResourcePath('proto', 'cardbookpb.proto'),
+        getResourcePath('proto', 'closefriendpb.proto'),
         getResourcePath('proto', 'seasonpb.proto'),
         getResourcePath('proto', 'solartermspb.proto'),
         getResourcePath('proto', 'randomdroppb.proto'),
@@ -74,8 +78,21 @@ async function loadProto(): Promise<void> {
         'MugeListReply', 'MugeOperateRequest', 'MugeOperateReply',
         'MapleMarketListReply', 'MapleMarketGetGroupReply', 'MapleMarketOperateRequest', 'MapleMarketOperateReply',
         'FriendRecallListReply', 'FriendRecallGetGroupReply', 'FriendRecallOperateRequest', 'FriendRecallOperateReply',
+        'GrowthFundListReply', 'GrowthFundOperateRequest', 'GrowthFundOperateReply',
     ]) {
         types[name] = root.lookupType(`gamepb.activitypb.${name}`);
+    }
+    for (const [namespace, prefix] of [
+        ['travelpb', 'Travel'],
+        ['cardbookpb', 'CardBook'],
+        ['closefriendpb', 'CloseFriend'],
+    ] as const) {
+        const definitions = root.lookup(`gamepb.${namespace}`) as protobuf.Namespace;
+        for (const definition of definitions.nestedArray) {
+            if (definition instanceof protobufModule.Type) {
+                types[`${prefix}${definition.name}`] = definition as protobuf.Type;
+            }
+        }
     }
 
     types.MilkTeaOperateReply = root.lookupType('gamepb.activitypb.MilkTeaOperateReply');

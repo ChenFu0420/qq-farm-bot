@@ -390,7 +390,9 @@ function buildActivityDirectory(windows: any[], season: any, shop: any, solarTer
             ? '以薯换福'
             : ['2026111800', '2026111801'].includes(id)
                 ? '故友重逢'
-                : '';
+                : ['2026122500', '2026122501'].includes(id)
+                    ? '川蜀纪行'
+                    : '';
         const name = shareInstance?.title || String(window?.name || '').trim() || placeholder?.name || knownName || `活动 ${id}`;
         const startTime = Number(window?.beginTime) || 0;
         const endTime = Number(window?.endTime) || 0;

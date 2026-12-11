@@ -1,0 +1,264 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const protobuf = require('protobufjs');
+
+const { loadProto, types } = require('../dist/utils/proto');
+const { buildActivityDirectory } = require('../dist/services/activity-center');
+const { getItemById } = require('../dist/config/gameConfig');
+
+function readTopLevelFieldNumbers(buffer) {
+    const reader = protobuf.Reader.create(buffer);
+    const fields = [];
+    while (reader.pos < reader.len) {
+        const tag = reader.uint32();
+        fields.push(tag >>> 3);
+        reader.skipType(tag & 7);
+    }
+    return fields;
+}
+
+test('GrowthFund, Travel, CardBook and CloseFriend protobuf wire schemas match official tags', async () => {
+    await loadProto();
+
+    // 验证 GrowthFund OperateRequest (200/201) 与 OperateReply (176/200) 的非对称字段编号
+    const gfClaimReq = types.GrowthFundOperateRequest.encode({
+        id: '2026122501',
+        cmd: 76,
+        growth_fund_claim: { tier_id: 0 },
+    }).finish();
+    assert.ok(readTopLevelFieldNumbers(gfClaimReq).includes(200));
+
+    const gfClaimRsp = types.GrowthFundOperateReply.encode({
+        id: '2026122501',
+        cmd: 76,
+        growth_fund_claim: {
+            claimed_tier_ids: [1, 2],
+            awards: [{ id: 1005, count: 200 }],
+        },
+    }).finish();
+    assert.ok(readTopLevelFieldNumbers(gfClaimRsp).includes(176));
+    const decGfRsp = types.GrowthFundOperateReply.decode(gfClaimRsp);
+    assert.deepEqual(decGfRsp.growth_fund_claim.claimed_tier_ids, [1, 2]);
+
+    const gfBuyReq = types.GrowthFundOperateRequest.encode({
+        id: '2026122501',
+        cmd: 100,
+        growth_fund_buy_exp: { diamond_count: 50 },
+    }).finish();
+    assert.ok(readTopLevelFieldNumbers(gfBuyReq).includes(201));
+
+    // 验证 TravelDogsState map 兼容 wire 编解码与 TravelSummary 编解码
+    const travelReplyBuf = types.TravelGetTravelInfoReply.encode({
+        summary: {
+            travel_profile: { level: 3, exp: 520 },
+            travel_state: {
+                phase: [{ dog_id: 90001, phase: 3 }],
+                fatigue_until: [{ dog_id: 90001, fatigue_until: 0 }],
+                travel_end_s: 1796000000,
+            },
+            initial_item: { pending: true, items: [{ id: 8010011, count: 2 }] },
+            letters: [{ uid: 1001, letter_cfg_id: 1, items: [{ id: 1005, count: 20 }] }],
+        },
+    }).finish();
+    const decTravel = types.TravelGetTravelInfoReply.decode(travelReplyBuf);
+    assert.equal(Number(decTravel.summary.travel_profile.level), 3);
+    assert.equal(Number(decTravel.summary.travel_state.phase[0].dog_id), 90001);
+    assert.equal(Number(decTravel.summary.travel_state.phase[0].phase), 3);
+    assert.equal(decTravel.summary.initial_item.pending, true);
+
+    // 验证 CardBook 与 CloseFriend 编解码
+    const cbBuf = types.CardBookGetCardBookReply.encode({
+        cards: [{ card_id: 1700001, count: 2, is_new: true }],
+        books: [{ book_id: 1, claimed_reward_ids: [1] }],
+    }).finish();
+    const decCb = types.CardBookGetCardBookReply.decode(cbBuf);
+    assert.equal(Number(decCb.cards[0].card_id), 1700001);
+
+    const cfBuf = types.CloseFriendGetCloseFriendsReply.encode({
+        is_open: true,
+        close_friends: [{ gid: 12345, relation_type: 4, name: '好农友', level: 2, intimacy: 450, reward_claimable: true }],
+    }).finish();
+    const decCf = types.CloseFriendGetCloseFriendsReply.decode(cfBuf);
+    assert.equal(decCf.is_open, true);
+    assert.equal(Number(decCf.close_friends[0].intimacy), 450);
+});
+
+test('Activity directory maps 川蜀纪行 2026122501 and synced ItemInfo preserves legacy + new items', () => {
+    const directory = buildActivityDirectory([
+        { id: '2026122501', name: '', beginTime: 1000, endTime: 2000 },
+    ], null, null, null, null);
+    const sichuan = directory.find(entry => entry.gameplayKey === 'sichuan');
+    assert.ok(sichuan, 'expected sichuan directory entry');
+    assert.equal(sichuan.name, '川蜀纪行');
+    assert.deepEqual(sichuan.activityIds, ['2026122501']);
+
+    // 验证新版川蜀物品与历史保留物品均存在
+    assert.equal(getItemById(1009)?.name, '纪行之证');
+    assert.equal(getItemById(1010)?.name, '卡牌碎片·川蜀');
+    assert.equal(getItemById(1103)?.name, '探险经验');
+    assert.equal(getItemById(20533)?.name, '金魔方种子');
+    assert.ok(getItemById(101614), 'legacy item 101614 should be preserved');
+});
+
+test('Travel and CloseFriend daily automation claims battle pass, settle, letters, card rewards and close-friend milestones', async () => {
+    await loadProto();
+    const network = require('../dist/utils/network');
+    const warehouse = require('../dist/services/warehouse');
+    const origSend = network.sendMsgAsync;
+    const origBag = warehouse.getBag;
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    const calledMethods = [];
+    warehouse.getBag = async () => ({
+        item_bag: {
+            items: [
+                { id: 1009, count: 80 },
+                { id: 1010, count: 25 },
+                { id: 8010011, count: 3 },
+            ],
+        },
+    });
+
+    try {
+        network.sendMsgAsync = async (service, method, body) => {
+            calledMethods.push(`${service}.${method}`);
+            if (service === 'gamepb.activitypb.ActivityService' && method === 'List') {
+                return {
+                    body: types.GrowthFundListReply.encode({
+                        groups: [{
+                            head: { id: '2026122500', name: '川蜀纪行', status: 1 },
+                            children: [{
+                                head: {
+                                    id: '2026122501',
+                                    group_id: '2026122500',
+                                    name: '川蜀纪行',
+                                    client_id: 194,
+                                    status: 1,
+                                    start_time: nowSec - 3600,
+                                    end_time: nowSec + 86400,
+                                },
+                                growth_fund: {
+                                    unlocked: false,
+                                    score: 1200,
+                                    level: 2,
+                                    pass_type: 2,
+                                    tiers: [{
+                                        tier_id: 1,
+                                        state: 2,
+                                        free_claimed: false,
+                                        paid_claimed: false,
+                                        free_reward: [{ id: 206012, count: 1 }],
+                                    }],
+                                },
+                            }],
+                        }],
+                    }).finish(),
+                };
+            }
+            if (service === 'gamepb.activitypb.ActivityService' && method === 'Operate') {
+                const req = types.GrowthFundOperateRequest.decode(body);
+                return {
+                    body: types.GrowthFundOperateReply.encode({
+                        id: req.id,
+                        cmd: req.cmd,
+                        growth_fund_claim: { claimed_tier_ids: [1], awards: [{ id: 206012, count: 1 }] },
+                    }).finish(),
+                };
+            }
+            if (service === 'gamepb.travelpb.TravelService') {
+                if (method === 'GetTravelInfo' || method === 'ClaimInitialItem') {
+                    return {
+                        body: types.TravelGetTravelInfoReply.encode({
+                            summary: {
+                                travel_profile: { level: 2, exp: 300 },
+                                travel_state: { phase: [{ dog_id: 90001, phase: 3 }] },
+                                initial_item: { pending: method === 'GetTravelInfo', items: [{ id: 8010011, count: 1 }] },
+                                pending: { city_ids: [4010101], rewards: [{ type: 1, items: [{ item: { id: 1009, count: 10 } }] }] },
+                                letters: [{ uid: 55, letter_cfg_id: 1, items: [{ id: 1005, count: 20 }] }],
+                            },
+                        }).finish(),
+                    };
+                }
+                if (method === 'GetMap') return { body: types.TravelGetMapReply.encode({ cities: [] }).finish() };
+                if (method === 'ClaimSettle') {
+                    return {
+                        body: types.TravelClaimSettleReply.encode({
+                            claimed: { city_ids: [4010101], rewards: [{ type: 1, items: [{ item: { id: 1009, count: 10 } }] }] },
+                        }).finish(),
+                    };
+                }
+                if (method === 'ClaimLetter') {
+                    return { body: types.TravelClaimLetterReply.encode({ items: [{ id: 1005, count: 20 }], unread_count: 0 }).finish() };
+                }
+                if (method === 'GetDiaries') return { body: types.TravelGetDiariesReply.encode({ diaries: [] }).finish() };
+            }
+            if (service === 'gamepb.cardbookpb.CardBookService') {
+                if (method === 'GetCardBook') {
+                    return {
+                        body: types.CardBookGetCardBookReply.encode({
+                            cards: [1700001, 1700002, 1700003, 1700004, 1700005].map(id => ({ card_id: id, count: 1 })),
+                            books: [{ book_id: 1, claimed_reward_ids: [] }],
+                        }).finish(),
+                    };
+                }
+                if (method === 'GetDailyQuota') return { body: types.CardBookGetDailyQuotaReply.encode({ daily_gift_remaining: 3, daily_request_remaining: 1 }).finish() };
+                if (method === 'GetCardInbox') {
+                    return {
+                        body: types.CardBookGetCardInboxReply.encode({
+                            messages: [{ message_id: 'msg-1', type: 1, from_gid: 888, card_id: 1700006, sender_name: '好友A' }],
+                        }).finish(),
+                    };
+                }
+                if (method === 'ClaimBookProgressReward') {
+                    return { body: types.CardBookClaimBookProgressRewardReply.encode({ rewards: [{ id: 1002, count: 200 }] }).finish() };
+                }
+                if (method === 'ClaimCardGift') {
+                    return { body: types.CardBookClaimCardGiftReply.encode({ rewards: [{ id: 1700006, count: 1 }] }).finish() };
+                }
+            }
+            if (service === 'gamepb.closefriendpb.CloseFriendService') {
+                if (method === 'GetCloseFriends') {
+                    return {
+                        body: types.CloseFriendGetCloseFriendsReply.encode({
+                            is_open: true,
+                            close_friends: [{ gid: 777, relation_type: 2, name: '闺蜜', level: 2, intimacy: 500, reward_claimable: true }],
+                        }).finish(),
+                    };
+                }
+                if (method === 'GetCloseFriendInteractions') {
+                    return {
+                        body: types.CloseFriendGetCloseFriendInteractionsReply.encode({
+                            has_reward: true,
+                            reward_record: [{ user_info: { gid: 777, op_nickname: '闺蜜' }, old_level: 1, new_level: 2 }],
+                        }).finish(),
+                    };
+                }
+                if (method === 'GetCloseFriendApplications') return { body: types.CloseFriendGetCloseFriendApplicationsReply.encode({ applications: [] }).finish() };
+                if (method === 'GetCloseFriendCandidates') return { body: types.CloseFriendGetCloseFriendCandidatesReply.encode({ candidates: [] }).finish() };
+                if (method === 'ClaimCloseFriendReward') {
+                    return { body: types.CloseFriendClaimCloseFriendRewardReply.encode({ rewards: [{ id: 2167, count: 1 }] }).finish() };
+                }
+            }
+            throw new Error(`Unexpected RPC ${service}.${method}`);
+        };
+
+        delete require.cache[require.resolve('../dist/services/travel-activity')];
+        delete require.cache[require.resolve('../dist/services/close-friend-activity')];
+        const travelSvc = require('../dist/services/travel-activity');
+        const cfSvc = require('../dist/services/close-friend-activity');
+
+        await travelSvc.performDailyTravelAutomation(true);
+        await cfSvc.performDailyCloseFriendAutomation(true);
+
+        assert.ok(calledMethods.includes('gamepb.activitypb.ActivityService.Operate'));
+        assert.ok(calledMethods.includes('gamepb.travelpb.TravelService.ClaimInitialItem'));
+        assert.ok(calledMethods.includes('gamepb.travelpb.TravelService.ClaimSettle'));
+        assert.ok(calledMethods.includes('gamepb.travelpb.TravelService.ClaimLetter'));
+        assert.ok(calledMethods.includes('gamepb.cardbookpb.CardBookService.ClaimBookProgressReward'));
+        assert.ok(calledMethods.includes('gamepb.cardbookpb.CardBookService.ClaimCardGift'));
+        assert.ok(calledMethods.includes('gamepb.closefriendpb.CloseFriendService.ClaimCloseFriendReward'));
+    } finally {
+        network.sendMsgAsync = origSend;
+        warehouse.getBag = origBag;
+    }
+});

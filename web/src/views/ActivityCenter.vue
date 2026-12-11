@@ -14,6 +14,7 @@ import { useFriendStore } from '@/stores/friend'
 import ActivityDirectoryPage from './activity-center/ActivityDirectoryPage.vue'
 import AutumnActivityPage from './activity-center/AutumnActivityPage.vue'
 import CharityActivityPage from './activity-center/CharityActivityPage.vue'
+import CloseFriendPage from './activity-center/CloseFriendPage.vue'
 import FriendRecallPage from './activity-center/FriendRecallPage.vue'
 import MapleMarketPage from './activity-center/MapleMarketPage.vue'
 import MilkTeaPage from './activity-center/MilkTeaPage.vue'
@@ -22,6 +23,7 @@ import PetDiaryPage from './activity-center/PetDiaryPage.vue'
 import QingMeiActivityPage from './activity-center/QingMeiActivityPage.vue'
 import QixiActivityPage from './activity-center/QixiActivityPage.vue'
 import StellarActivityPage from './activity-center/StellarActivityPage.vue'
+import TravelActivityPage from './activity-center/TravelActivityPage.vue'
 import WeatherActivityPage from './activity-center/WeatherActivityPage.vue'
 
 const props = withDefaults(defineProps<{ space?: 'farm' | 'ranch' }>(), { space: 'farm' })
@@ -54,7 +56,7 @@ async function openActivity(activity: ActivityDirectoryItemDto) {
 
   selectedActivity.value = gameplay.module.key
   selectedInstanceId.value = activity.instanceId || activity.activityIds.find(id => ['2026092501', '2026110104'].includes(id)) || ''
-  if (['pet', 'wish', 'happy', 'milk', 'muge', 'maple', 'recall'].includes(gameplay.module.key))
+  if (['pet', 'wish', 'happy', 'milk', 'muge', 'maple', 'recall', 'sichuan', 'closefriend'].includes(gameplay.module.key))
     return
   const detailsLoaded = await activityStore.loadDetails(accountId(), gameplay.module.key)
   if (gameplay.module.key === 'qixi' && currentAccountId.value) {
@@ -128,6 +130,8 @@ onUnmounted(() => {
     @open="openActivity"
   />
   <MugePage v-else-if="selectedActivity === 'muge'" @back="goBack" />
+  <TravelActivityPage v-else-if="selectedActivity === 'sichuan'" @back="goBack" />
+  <CloseFriendPage v-else-if="selectedActivity === 'closefriend'" @back="goBack" />
   <MapleMarketPage v-else-if="selectedActivity === 'maple'" @back="goBack" />
   <FriendRecallPage v-else-if="selectedActivity === 'recall'" @back="goBack" />
   <MilkTeaPage v-else-if="selectedActivity === 'milk'" @back="goBack" />

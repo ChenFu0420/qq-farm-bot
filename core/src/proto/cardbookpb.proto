@@ -1,0 +1,139 @@
+syntax = "proto3";
+package gamepb.cardbookpb;
+
+import "corepb.proto";
+
+// 旅行纪念 / 明信片图册（gamepb.cardbookpb.CardBookService）
+
+message CardInboxMessage {
+    string message_id = 1;
+    int32 type = 2; // 1=赠卡(GIFT), 2=求卡(REQUEST)
+    int64 from_gid = 3;
+    int64 card_id = 4;
+    int64 created_at = 5;
+    int64 dog_id = 6;
+    string sender_name = 7;
+    int64 partner_dog_id = 8;
+}
+
+message CardInfo {
+    int64 card_id = 1;
+    int64 count = 2;
+    bool is_new = 3;
+    int64 first_acquired_at = 4;
+    int32 first_acquired_source = 5;
+    int64 first_acquired_dog_id = 6;
+    string first_gift_sender_name = 7;
+    int64 first_acquired_partner_dog_id = 8;
+}
+
+message CardBookState {
+    int32 book_id = 1;
+    repeated uint32 claimed_reward_ids = 2;
+}
+
+message GetCardBookRequest {
+    int32 category_id = 1;
+    int32 book_id = 2;
+}
+message GetCardBookReply {
+    repeated CardInfo cards = 1;
+    repeated CardBookState books = 2;
+}
+
+message UnlockCardByFragmentRequest {
+    int64 card_id = 1;
+}
+message UnlockCardByFragmentReply {
+    CardInfo card = 1;
+}
+
+message ClaimBookProgressRewardRequest {
+    int64 reward_id = 1;
+    int32 book_id = 2;
+}
+message ClaimBookProgressRewardReply {
+    repeated corepb.Item rewards = 1;
+    CardBookState book_state = 2;
+}
+
+message ClearNewCardsRequest {
+    repeated uint32 card_ids = 1;
+}
+message ClearNewCardsReply {
+    repeated uint32 cleared_card_ids = 1;
+}
+
+message GetFriendCardCountsRequest {
+    int64 card_id = 1;
+}
+message FriendCardCount {
+    int64 gid = 1;
+    int64 card_count = 2;
+    bool card_count_valid = 3;
+    bool unlocked = 4;
+}
+message GetFriendCardCountsReply {
+    int64 self_card_count = 1;
+    repeated FriendCardCount friend_counts = 2;
+}
+
+message GetDailyQuotaRequest {}
+message GetDailyQuotaReply {
+    int32 daily_gift_remaining = 1;
+    int32 daily_request_remaining = 2;
+}
+
+message GiftCardRequest {
+    string request_id = 1;
+    int64 receiver_gid = 2;
+    int64 card_id = 3;
+}
+message GiftCardReply {
+    CardInfo sender_card = 1;
+    int32 daily_gift_remaining = 2;
+}
+
+message RequestCardRequest {
+    string request_id = 1;
+    int64 target_gid = 2;
+    int64 card_id = 3;
+}
+message RequestCardReply {
+    int32 daily_request_remaining = 1;
+}
+
+message GetCardInboxRequest {}
+message GetCardInboxReply {
+    repeated CardInboxMessage messages = 1;
+}
+
+message ClaimCardGiftRequest {
+    string message_id = 1;
+}
+message ClaimCardGiftReply {
+    CardInfo card = 1;
+    repeated corepb.Item rewards = 2;
+}
+
+message AgreeCardRequestRequest {
+    string message_id = 1;
+}
+message AgreeCardRequestReply {
+    CardInfo sender_card = 1;
+    int32 daily_gift_remaining = 2;
+}
+
+message RejectCardRequestRequest {
+    string message_id = 1;
+}
+message RejectCardRequestReply {}
+
+message CardBookChangedNotify {
+    repeated CardInfo cards = 1;
+    repeated CardBookState books = 2;
+}
+
+message CardBookRedDotNotify {
+    bool card_book_red_dot = 1;
+}

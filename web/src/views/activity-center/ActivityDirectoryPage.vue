@@ -267,6 +267,8 @@ function activityDisplayName(activity: ActivityDirectoryItemDto) {
   return activity.gameplayKey === 'pet' ? '萌宠日记' : activity.name
 }
 function activityIconSrc(activity: ActivityDirectoryItemDto) {
+  if (activity.gameplayKey === 'sichuan' || activity.activityIds.some(id => ['2026122500', '2026122501'].includes(id)))
+    return '/activity-assets/travel/icon.png'
   if (activity.gameplayKey === 'maple' || activity.activityIds.some(id => ['2026111707', '2026111708'].includes(id)))
     return '/activity-assets/maple-market/icon.png'
   if (activity.gameplayKey === 'recall' || activity.activityIds.some(id => ['2026111800', '2026111801'].includes(id)))
@@ -317,6 +319,18 @@ function formatActivityPeriod(activity: ActivityDirectoryItemDto) {
 function openActivity(activity: ActivityDirectoryItemDto) {
   if (activityCanOpen(activity))
     emit('open', activity)
+}
+function openPermanentGameplay(gameplayKey: 'sichuan' | 'closefriend', name: string) {
+  emit('open', {
+    id: gameplayKey,
+    activityIds: gameplayKey === 'sichuan' ? ['2026122501'] : [],
+    name,
+    startTime: null,
+    endTime: null,
+    gameplayKey,
+    gameplayTargets: [gameplayKey],
+    detailTarget: gameplayKey,
+  })
 }
 </script>
 
@@ -390,8 +404,30 @@ function openActivity(activity: ActivityDirectoryItemDto) {
         </p>
 
         <!-- 常驻条目不是限时活动：用一条窄提示带挂在进行中下方，按内容宽度排列。 -->
-        <div v-if="standingActivities.length" class="standing-strip" aria-label="常驻与福利">
+        <div v-if="standingActivities.length || props.space === 'farm'" class="standing-strip" aria-label="常驻与福利">
           <span class="standing-strip__label">常驻</span>
+          <button
+            v-if="props.space === 'farm'"
+            type="button"
+            class="standing-chip standing-chip--supported"
+            @click="openPermanentGameplay('sichuan', '川蜀纪行 · 宠物游历')"
+          >
+            <img src="/activity-assets/travel/icon.png" alt="" width="18" height="18" style="object-fit: contain">
+            <strong>川蜀纪行 · 宠物游历</strong>
+            <span class="standing-chip__desc">战令奖励、萌宠出游与四川明信片图册</span>
+            <span class="i-carbon-arrow-right" aria-hidden="true" />
+          </button>
+          <button
+            v-if="props.space === 'farm'"
+            type="button"
+            class="standing-chip standing-chip--supported"
+            @click="openPermanentGameplay('closefriend', '密友系统')"
+          >
+            <span class="standing-chip__icon i-carbon-friendship" aria-hidden="true" />
+            <strong>密友系统</strong>
+            <span class="standing-chip__desc">密友亲密关系、互助特权与等级里程碑奖励</span>
+            <span class="i-carbon-arrow-right" aria-hidden="true" />
+          </button>
           <component
             :is="activityCanOpen(activity) ? 'button' : 'span'"
             v-for="activity in standingActivities"

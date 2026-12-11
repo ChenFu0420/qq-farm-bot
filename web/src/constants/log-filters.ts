@@ -117,6 +117,8 @@ export const LOG_EVENTS: LogFilterOption[] = [
   { label: '牧场每日福利', value: 'ranch_daily_benefit' },
   { label: '以薯换福福利', value: 'maple_market_daily' },
   { label: '故友重逢奖励', value: 'friend_recall_daily' },
+  { label: '川蜀纪行福利', value: 'travel_daily' },
+  { label: '密友等级奖励', value: 'close_friend_daily' },
 ]
 
 export const LOG_LEVELS: LogFilterOption[] = [

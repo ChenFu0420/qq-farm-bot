@@ -1,0 +1,109 @@
+syntax = "proto3";
+package gamepb.activitypb;
+
+import "corepb.proto";
+
+// 川蜀纪行战令 / 成长基金（活动 ID 2026122501，client_id = 194，pass_type = 2）
+// 注意：OperateRequest 与 OperateReply 的字段编号存在非对称偏移（Request 200/201/202，Reply 175/176/200），
+// 内部消息名统一添加 Travel 前缀以避免与 milk-tea.proto 同命名空间下的同名定义冲突。
+
+message TravelGrowthFundHead {
+    int64 id = 1;
+    int64 group_id = 2;
+    int64 type = 3;
+    string name = 4;
+    string desc = 5;
+    int64 start_time = 6;
+    int64 end_time = 7;
+    int64 client_id = 8;
+    int32 status = 20;
+    int64 splash_order = 21;
+    bool splashed = 22;
+    bool has_red_dot = 23;
+    int64 settle_start_time = 24;
+}
+
+message TravelGrowthFundConditionView {
+    string type = 1;
+    int64 current_value = 2;
+    int64 target_value = 3;
+    bool reached = 4;
+}
+
+message TravelGrowthFundTierView {
+    int32 tier_id = 1;
+    repeated TravelGrowthFundConditionView conditions = 2;
+    repeated corepb.Item reward = 3;
+    int32 state = 4; // 1=LOCKED, 2=UNLOCKED, 3=CLAIMED
+    repeated corepb.Item free_reward = 5;
+    bool free_claimed = 6;
+    bool paid_claimed = 7;
+}
+
+message TravelGrowthFundBody {
+    bool unlocked = 1;
+    repeated corepb.Item unlock_cost = 2;
+    repeated TravelGrowthFundTierView tiers = 3;
+    int64 score = 4;
+    int32 level = 5;
+    int32 pass_type = 6; // 1=MILK_TEA, 2=TRAVEL
+    int64 exp_per_diamond = 7;
+    int64 score_item_id = 8;
+    map<int32, int32> anim_played_tiers = 9;
+}
+
+message TravelGrowthFundActivity {
+    TravelGrowthFundHead head = 1;
+    TravelGrowthFundBody growth_fund = 122;
+}
+
+message TravelGrowthFundGroup {
+    TravelGrowthFundHead head = 1;
+    repeated TravelGrowthFundActivity children = 2;
+}
+
+message GrowthFundListReply {
+    repeated TravelGrowthFundGroup groups = 1;
+}
+
+message TravelGrowthFundClaimReq {
+    int32 tier_id = 1; // 0 表示一键领取全部已解锁档位
+}
+
+message TravelGrowthFundBuyExpReq {
+    int64 diamond_count = 1;
+}
+
+message TravelGrowthFundMarkAnimPlayedReq {
+    map<int32, int32> anim_played_tiers = 1;
+}
+
+message TravelGrowthFundUnlockRsp {}
+
+message TravelGrowthFundClaimRsp {
+    repeated int32 claimed_tier_ids = 1;
+    repeated corepb.Item awards = 2;
+}
+
+message TravelGrowthFundBuyExpRsp {
+    int64 added_score = 1;
+    int64 score = 2;
+    int32 level = 3;
+}
+
+message GrowthFundOperateRequest {
+    int64 id = 1;
+    int64 cmd = 2;
+    TravelGrowthFundClaimReq growth_fund_claim = 200;               // cmd = 76
+    TravelGrowthFundBuyExpReq growth_fund_buy_exp = 201;            // cmd = 100
+    TravelGrowthFundMarkAnimPlayedReq growth_fund_mark_anim_played = 202; // cmd = 101
+}
+
+message GrowthFundOperateReply {
+    int64 id = 1;
+    int64 cmd = 2;
+    TravelGrowthFundActivity activity = 3;
+    TravelGrowthFundUnlockRsp growth_fund_unlock = 175;             // cmd = 75
+    TravelGrowthFundClaimRsp growth_fund_claim = 176;               // cmd = 76
+    TravelGrowthFundBuyExpRsp growth_fund_buy_exp = 200;            // cmd = 100
+}

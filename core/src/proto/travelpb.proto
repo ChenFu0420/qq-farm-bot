@@ -1,0 +1,252 @@
+syntax = "proto3";
+package gamepb.travelpb;
+
+import "corepb.proto";
+import "shoppb.proto";
+import "friendpb.proto";
+
+// 宠物游历（川蜀纪行核心玩法，gamepb.travelpb.TravelService）
+
+message Luggage {
+    corepb.Item food = 1;
+    corepb.Item toy = 2;
+}
+
+message CityInfo {
+    int64 city_id = 1;
+    int64 visited_at = 2;
+    int64 visit_count = 3;
+    bool is_new = 4;
+    repeated uint32 activated_card_ids = 5;
+}
+
+message TravelRedDot {
+    repeated uint32 unseen_skill_ids = 1;
+    repeated CityInfo unseen_city_ids = 2;
+    repeated uint32 unseen_diary_ids = 3;
+    bool unseen_letter = 4;
+    bool unseen_invite = 5;
+}
+
+message TravelProfile {
+    int64 level = 1;
+    int64 exp = 2;
+}
+
+message DogFatigueEntry {
+    int64 dog_id = 1;
+    int64 fatigue_until = 2;
+}
+
+message DogPhaseEntry {
+    int64 dog_id = 1;
+    int32 phase = 2;
+}
+
+message TravelDogsState {
+    // proto3 map<int64, int64> 与 map<int64, int32> 在 wire 格式上与 repeated Entry 完全等价，
+    // 采用显式 Entry 避免 protobufjs 将 int64 map key 编码为 8 字节二进制 hash。
+    repeated DogFatigueEntry fatigue_until = 1;
+    repeated DogPhaseEntry phase = 2; // 0=None(在家), 1=Preparing(准备中), 2=Traveling(游历中), 3=PendingClaim(待结算)
+    int64 prepare_start_s = 3;
+    int64 prepare_end_s = 4;
+    int64 travel_start_s = 5;
+    int64 travel_end_s = 6;
+}
+
+message InitialItem {
+    bool pending = 1;
+    repeated corepb.Item items = 2;
+}
+
+message TravelPartner {
+    int64 gid = 1;
+    string name = 2;
+    string avatar = 3;
+    int32 role = 4;
+}
+
+message RewardItem {
+    corepb.Item item = 1;
+    bool is_new = 2;
+}
+
+message Reward {
+    int32 type = 1;
+    repeated RewardItem items = 2;
+}
+
+message SettleView {
+    repeated uint32 event_id = 3;
+    repeated Reward rewards = 4;
+    int64 partner_gid = 5;
+    repeated uint32 city_ids = 6;
+    repeated uint32 hidden_city_ids = 7;
+}
+
+message LetterInfo {
+    int64 uid = 1;
+    int64 letter_cfg_id = 2;
+    int64 created_at = 3;
+    repeated corepb.Item items = 4;
+    int64 dog_id = 5;
+    int64 travel_start_at = 6;
+}
+
+message TravelSummary {
+    TravelProfile travel_profile = 1;
+    TravelDogsState travel_state = 2;
+    int64 trip_id = 3;
+    Luggage luggage = 4;
+    SettleView pending = 5;
+    TravelRedDot red_dot = 6;
+    repeated corepb.Item items = 7;
+    repeated gamepb.shoppb.GoodsInfo goods_list = 8;
+    repeated LetterInfo letters = 9;
+    InitialItem initial_item = 10;
+    TravelPartner partner = 11;
+    string invite_token = 12;
+}
+
+message GetTravelInfoRequest {}
+message GetTravelInfoReply {
+    TravelSummary summary = 1;
+}
+
+message ClaimInitialItemRequest {}
+message ClaimInitialItemReply {
+    TravelSummary summary = 1;
+}
+
+message GetTravelRedDotRequest {}
+message GetTravelRedDotReply {
+    TravelRedDot red_dot = 1;
+}
+
+message BuyGoodsRequest {
+    int64 goods_id = 1;
+    int64 num = 2;
+}
+message BuyGoodsReply {
+    TravelSummary summary = 1;
+    repeated corepb.Item get_items = 2;
+    repeated corepb.Item cost_items = 3;
+}
+
+message PlaceItemRequest {
+    repeated corepb.Item foods = 1;
+    repeated corepb.Item toys = 2;
+    int64 dog_id = 3;
+    int64 host_gid = 4;
+    int64 trip_id = 5;
+    string invite_token = 6;
+}
+message PlaceItemReply {
+    TravelSummary summary = 1;
+}
+
+message ClaimLetterRequest {
+    int64 uid = 1;
+}
+message ClaimLetterReply {
+    repeated corepb.Item items = 1;
+    int64 unread_count = 2;
+}
+
+message ClaimSettleRequest {}
+message ClaimSettleReply {
+    TravelSummary summary = 1;
+    SettleView claimed = 2;
+}
+
+message GetMapRequest {}
+message GetMapReply {
+    repeated CityInfo cities = 1;
+}
+
+message RedDotInfo {
+    int32 type = 1;
+    int64 param1 = 2;
+}
+message MarkRedDotRequest {
+    repeated RedDotInfo red_dots = 1;
+}
+message MarkRedDotReply {
+    TravelRedDot red_dot = 1;
+}
+
+message GetDiariesRequest {
+    int64 before_trip_id = 1;
+    int32 limit = 2;
+}
+message DiaryEntry {
+    int64 trip_id = 1;
+    int64 arrived_at = 2;
+    string content = 3;
+    string city_name = 4;
+    string hidden_city_name = 5;
+    string dog_name = 6;
+    repeated Reward rewards = 7;
+    int64 city_id = 8;
+    int64 hidden_city_id = 9;
+    int64 dog_id = 10;
+    repeated uint32 event_ids = 11;
+    string date = 12;
+    string weather = 13;
+    string partner_city_name = 14;
+    string partner_hidden_city_name = 15;
+    int64 partner_city_id = 16;
+    int64 partner_hidden_city_id = 17;
+    string companion_name = 18;
+}
+message GetDiariesReply {
+    repeated DiaryEntry diaries = 1;
+    bool has_more = 2;
+}
+
+message SendInviteRequest {
+    repeated uint32 gids = 1;
+}
+message SendInviteReply {
+    int64 trip_id = 1;
+    int64 share_cfg_id = 2;
+    string invite_token = 3;
+}
+
+message ListSentInvitesRequest {}
+message TravelInviteFriend {
+    gamepb.friendpb.GameFriend friend = 1;
+    int32 invite_state = 2;
+    int64 travel_start_s = 3;
+    int64 travel_end_s = 4;
+    int32 busy_state = 5;
+}
+message ListSentInvitesReply {
+    repeated TravelInviteFriend friends = 1;
+    bool can_invite = 2;
+    int32 total = 3;
+}
+
+message InviteInfo {
+    int64 trip_id = 1;
+    int64 gid = 2;
+    string name = 3;
+    string avatar = 4;
+    int64 total_seconds = 5;
+    int64 elapsed_seconds = 6;
+    int64 standard_minutes = 7;
+    int32 state = 8;
+    string invite_token = 9;
+}
+message ListReceivedInvitesRequest {}
+message ListReceivedInvitesReply {
+    repeated InviteInfo invites = 1;
+}
+
+message TravelSummaryNotify {
+    TravelSummary summary = 1;
+}
+
+message TravelRedDotNotify {
+    TravelRedDot red_dot = 1;
+}
