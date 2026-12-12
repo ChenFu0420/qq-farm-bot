@@ -4,7 +4,7 @@ export {};
 
 const { sendMsgAsync } = require('../utils/network');
 const { types } = require('../utils/proto');
-const { getServerTimeSec, getSystemDateKey, log, logWarn, toNum } = require('../utils/utils');
+const { getServerTimeSec, log, logWarn, toNum } = require('../utils/utils');
 const { getItemById, getItemImageById } = require('../config/gameConfig');
 const warehouse = require('./warehouse');
 const { recordOperation } = require('./stats');
@@ -30,7 +30,7 @@ const CARD_MAP = new Map<number, any>(travelBundle.cardBook.cards.map((c: any) =
 
 // 单 Worker 串行写队列，避免对游戏网关产生并发冲突
 let mutationTail: Promise<any> = Promise.resolve();
-let lastAutoDateKey = '';
+const FOOD_ID_SET = new Set<number>(travelBundle.travel.foods.map((f: any) => f.foodId));
 
 function fail(code: string, message: string): never {
     throw Object.assign(new Error(message), { code });
@@ -786,72 +786,120 @@ function operateTravelActivity(action: string, input: any = {}): Promise<any> {
     return pending;
 }
 
-async function performDailyTravelAutomation(force = false): Promise<void> {
-    const today = getSystemDateKey();
-    if (!force && lastAutoDateKey === today) return;
+interface TravelAutomationOptions {
+    autoRewards?: boolean;
+    autoDispatch?: boolean;
+    autoBuyFood?: boolean;
+    autoUnlockCard?: boolean;
+}
+
+async function runTravelAutomation(options: TravelAutomationOptions = {}): Promise<void> {
+    const autoRewards = options.autoRewards !== false;
+    const autoDispatch = options.autoDispatch === true;
+    const autoBuyFood = options.autoBuyFood === true;
+    const autoUnlockCard = options.autoUnlockCard === true;
+    if (!autoRewards && !autoDispatch && !autoBuyFood && !autoUnlockCard) return;
+
     try {
-        const state = await getTravelActivity({ includeInbox: true });
+        let state = await getTravelActivity({ includeInbox: autoRewards });
 
-        // 1. 川蜀纪行战令：自动领取所有已解锁档位奖励
-        if (state.battlePass?.canClaimAll) {
-            const res = await operateTravelActivity('claimPass', { tierId: 0 });
-            const summary = (res.rewards || []).map((r: any) => `${r.name}×${r.count}`).slice(0, 4).join('、') || '战令奖励';
-            recordOperation('taskClaim', 1);
-            log('活动', `川蜀纪行：自动领取战令奖励（${summary}）`, {
-                module: 'task',
-                event: 'travel_daily',
-                result: 'ok',
-            });
+        // 1. 基础福利自动领取：川蜀战令、游历初始礼包/到期结算/信件、明信片进度奖/收件箱赠卡
+        if (autoRewards) {
+            if (state.battlePass?.canClaimAll) {
+                const res = await operateTravelActivity('claimPass', { tierId: 0 });
+                if (res?.activity) state = res.activity;
+                const summary = (res.rewards || []).map((r: any) => `${r.name}×${r.count}`).slice(0, 4).join('、') || '战令奖励';
+                recordOperation('taskClaim', 1);
+                log('活动', `川蜀纪行：自动领取战令奖励（${summary}）`, {
+                    module: 'task',
+                    event: 'travel_daily',
+                    result: 'ok',
+                });
+            }
+
+            if (state.travel?.unlocked) {
+                if (state.travel.initialItem?.pending) {
+                    const res = await operateTravelActivity('claimInitialItem');
+                    if (res?.activity) state = res.activity;
+                    log('活动', '宠物游历：自动领取初始行囊礼包', {
+                        module: 'task',
+                        event: 'travel_daily',
+                        result: 'ok',
+                    });
+                }
+                if (state.travel.canClaimSettle) {
+                    const res = await operateTravelActivity('claimSettle');
+                    if (res?.activity) state = res.activity;
+                    const summary = (res.rewards || []).map((r: any) => `${r.name}×${r.count}`).slice(0, 4).join('、') || '游历收益';
+                    recordOperation('taskClaim', 1);
+                    log('活动', `宠物游历：自动结算游历收获（${summary}）`, {
+                        module: 'task',
+                        event: 'travel_daily',
+                        result: 'ok',
+                    });
+                }
+                if ((state.travel.letters || []).length > 0) {
+                    const count = state.travel.letters.length;
+                    const res = await operateTravelActivity('claimLetter', { uid: 0 });
+                    if (res?.activity) state = res.activity;
+                    recordOperation('taskClaim', 1);
+                    log('活动', `宠物游历：自动领取 ${count} 封旅行信件奖励`, {
+                        module: 'task',
+                        event: 'travel_daily',
+                        result: 'ok',
+                    });
+                }
+            }
+
+            if (state.cardBook?.unlocked) {
+                if (state.cardBook.claimableRewardCount > 0) {
+                    const res = await operateTravelActivity('claimBookReward', { rewardId: 0, bookId: state.cardBook.bookId });
+                    if (res?.activity) state = res.activity;
+                    const summary = (res.rewards || []).map((r: any) => `${r.name}×${r.count}`).join('、') || '进度奖励';
+                    recordOperation('taskClaim', 1);
+                    log('活动', `明信片图册：自动领取收集进度奖励（${summary}）`, {
+                        module: 'task',
+                        event: 'travel_daily',
+                        result: 'ok',
+                    });
+                }
+                if (state.cardBook.pendingGiftCount > 0) {
+                    const giftCount = state.cardBook.pendingGiftCount;
+                    const res = await operateTravelActivity('claimCardGift', { messageId: 'all' });
+                    if (res?.activity) state = res.activity;
+                    log('活动', `明信片图册：自动领取收件箱中 ${giftCount} 张好友赠卡`, {
+                        module: 'task',
+                        event: 'travel_daily',
+                        result: 'ok',
+                    });
+                }
+            }
         }
 
-        // 2. 宠物游历：领取初始礼包、结算到期游历、领取全部信件
-        if (state.travel?.unlocked) {
-            if (state.travel.initialItem?.pending) {
-                await operateTravelActivity('claimInitialItem');
-                log('活动', '宠物游历：自动领取初始行囊礼包', {
+        // 2. 明信片图册：按碎片消耗从低到高自动解锁未拥有卡牌
+        if (autoUnlockCard && state.cardBook?.unlocked) {
+            let unlockedCount = 0;
+            // 单轮最多连续解锁 10 张，避免长串 RPC 占用网关过久
+            while (unlockedCount < 10) {
+                const candidate = (state.cardBook.cards || [])
+                    .filter((c: any) => !c.owned && c.canUnlockByFragment && c.unlockFragmentCost > 0)
+                    .sort((a: any, b: any) => a.unlockFragmentCost - b.unlockFragmentCost || a.id - b.id)[0];
+                if (!candidate) break;
+                const res = await operateTravelActivity('unlockCard', { cardId: candidate.id });
+                if (res?.activity) state = res.activity;
+                unlockedCount += 1;
+                log('活动', `明信片图册：自动消耗 ${candidate.unlockFragmentCost} 碎片解锁「${candidate.name}」`, {
                     module: 'task',
                     event: 'travel_daily',
                     result: 'ok',
                 });
             }
-            if (state.travel.canClaimSettle) {
-                const res = await operateTravelActivity('claimSettle');
-                const summary = (res.rewards || []).map((r: any) => `${r.name}×${r.count}`).slice(0, 4).join('、') || '游历收益';
-                recordOperation('taskClaim', 1);
-                log('活动', `宠物游历：自动结算游历收获（${summary}）`, {
-                    module: 'task',
-                    event: 'travel_daily',
-                    result: 'ok',
-                });
-            }
-            if ((state.travel.letters || []).length > 0) {
-                const count = state.travel.letters.length;
-                await operateTravelActivity('claimLetter', { uid: 0 });
-                recordOperation('taskClaim', 1);
-                log('活动', `宠物游历：自动领取 ${count} 封旅行信件奖励`, {
-                    module: 'task',
-                    event: 'travel_daily',
-                    result: 'ok',
-                });
-            }
-        }
-
-        // 3. 明信片图册：自动领取已达成的进度奖励与收件箱好友赠卡
-        if (state.cardBook?.unlocked) {
-            if (state.cardBook.claimableRewardCount > 0) {
+            if (unlockedCount > 0 && autoRewards && state.cardBook?.claimableRewardCount > 0) {
                 const res = await operateTravelActivity('claimBookReward', { rewardId: 0, bookId: state.cardBook.bookId });
+                if (res?.activity) state = res.activity;
                 const summary = (res.rewards || []).map((r: any) => `${r.name}×${r.count}`).join('、') || '进度奖励';
                 recordOperation('taskClaim', 1);
-                log('活动', `明信片图册：自动领取收集进度奖励（${summary}）`, {
-                    module: 'task',
-                    event: 'travel_daily',
-                    result: 'ok',
-                });
-            }
-            if (state.cardBook.pendingGiftCount > 0) {
-                const giftCount = state.cardBook.pendingGiftCount;
-                await operateTravelActivity('claimCardGift', { messageId: 'all' });
-                log('活动', `明信片图册：自动领取收件箱中 ${giftCount} 张好友赠卡`, {
+                log('活动', `明信片图册：解锁后自动领取进度奖励（${summary}）`, {
                     module: 'task',
                     event: 'travel_daily',
                     result: 'ok',
@@ -859,14 +907,69 @@ async function performDailyTravelAutomation(force = false): Promise<void> {
             }
         }
 
-        lastAutoDateKey = today;
+        // 3. 宠物游历：自动补货食物 + 自动装包派宠出发
+        if (autoDispatch && state.travel?.unlocked && state.travel.canStartTravel) {
+            const idleDog = (state.travel.dogs || []).find((d: any) => d.phase === 0 && !d.fatigued);
+            if (idleDog) {
+                const pickFood = (travelState: any) => {
+                    const level = travelState.profile?.level || 1;
+                    const inStock = (travelState.foods || []).filter((f: any) => f.count > 0);
+                    const levelMatched = inStock.filter((f: any) => (f.requiredLevel || 1) <= level);
+                    const pool = levelMatched.length > 0 ? levelMatched : inStock;
+                    return pool.sort((a: any, b: any) => (b.requiredLevel || 1) - (a.requiredLevel || 1) || a.id - b.id)[0] || null;
+                };
+
+                let chosenFood = pickFood(state.travel);
+                if (!chosenFood && autoBuyFood) {
+                    const buyCandidate = (state.travel.goods || [])
+                        .filter((g: any) => g.unlocked && !g.soldOut && FOOD_ID_SET.has(g.item?.id))
+                        .sort((a: any, b: any) => a.price - b.price || a.goodsId - b.goodsId)[0];
+                    if (buyCandidate) {
+                        try {
+                            const buyRes = await operateTravelActivity('buyGoods', { goodsId: buyCandidate.goodsId, num: 1 });
+                            if (buyRes?.activity) state = buyRes.activity;
+                            log('活动', `宠物游历：库存食物为空，自动补购「${buyCandidate.item.name}」×1`, {
+                                module: 'task',
+                                event: 'travel_daily',
+                                result: 'ok',
+                            });
+                            chosenFood = pickFood(state.travel);
+                        } catch (buyErr: any) {
+                            logWarn('活动', `宠物游历自动补购食物跳过: ${buyErr?.message || buyErr}`);
+                        }
+                    }
+                }
+
+                if (chosenFood) {
+                    const chosenToy = (state.travel.toys || []).find((t: any) => t.count > 0) || null;
+                    await operateTravelActivity('placeItem', {
+                        dogId: idleDog.dogId,
+                        foodId: chosenFood.id,
+                        foodCount: 1,
+                        toyId: chosenToy ? chosenToy.id : 0,
+                        toyCount: chosenToy ? 1 : 0,
+                    });
+                    const toyDesc = chosenToy ? ` + 「${chosenToy.name}」` : '';
+                    log('活动', `宠物游历：自动派遣「${idleDog.name}」携带「${chosenFood.name}」${toyDesc}出发游历`, {
+                        module: 'task',
+                        event: 'travel_daily',
+                        result: 'ok',
+                    });
+                }
+            }
+        }
     } catch (error: any) {
-        logWarn('活动', `川蜀纪行每日福利巡检失败: ${error?.message || error}`);
+        logWarn('活动', `川蜀纪行自动化巡检失败: ${error?.message || error}`);
     }
+}
+
+async function performDailyTravelAutomation(_force = false): Promise<void> {
+    await runTravelAutomation({ autoRewards: true });
 }
 
 module.exports = {
     getTravelActivity,
     operateTravelActivity,
+    runTravelAutomation,
     performDailyTravelAutomation,
 };

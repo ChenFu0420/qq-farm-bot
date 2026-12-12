@@ -4,7 +4,7 @@ export {};
 
 const { sendMsgAsync } = require('../utils/network');
 const { types } = require('../utils/proto');
-const { getSystemDateKey, log, logWarn, toNum } = require('../utils/utils');
+const { log, logWarn, toNum } = require('../utils/utils');
 const { getItemById, getItemImageById } = require('../config/gameConfig');
 const { recordOperation } = require('./stats');
 
@@ -13,7 +13,7 @@ const RELATION_MAP = new Map<number, any>(travelBundle.closeFriend.relations.map
 const LEVEL_LIST = travelBundle.closeFriend.levels;
 
 let mutationTail: Promise<any> = Promise.resolve();
-let lastAutoDateKey = '';
+const APPLICATION_TYPE_DISSOLVE = 2;
 
 function fail(code: string, message: string): never {
     throw Object.assign(new Error(message), { code });
@@ -246,12 +246,16 @@ function operateCloseFriend(action: string, input: any = {}): Promise<any> {
     return pending;
 }
 
-async function performDailyCloseFriendAutomation(force = false): Promise<void> {
-    const today = getSystemDateKey();
-    if (!force && lastAutoDateKey === today) return;
+async function runCloseFriendAutomation(options: { autoRewards?: boolean; autoAccept?: boolean } = {}): Promise<void> {
+    const autoRewards = options.autoRewards !== false;
+    const autoAccept = options.autoAccept === true;
+    if (!autoRewards && !autoAccept) return;
+
     try {
         const state = await getCloseFriendState({ includeCandidates: false });
-        if (state.isOpen && state.rewardRecords.length > 0) {
+        if (!state.isOpen) return;
+
+        if (autoRewards && state.rewardRecords.length > 0) {
             const res = await operateCloseFriend('claimReward', { all: true });
             const summary = (res.rewards || []).map((r: any) => `${r.name}×${r.count}`).join('、') || '密友等级奖励';
             recordOperation('taskClaim', 1);
@@ -261,14 +265,35 @@ async function performDailyCloseFriendAutomation(force = false): Promise<void> {
                 result: 'ok',
             });
         }
-        lastAutoDateKey = today;
+
+        if (autoAccept && state.applications.length > 0) {
+            // 仅自动同意建交申请（applyType !== 2），绝不自动同意解除密友关系
+            const establishApps = state.applications.filter((app: any) => app.applyType !== APPLICATION_TYPE_DISSOLVE);
+            for (const app of establishApps) {
+                try {
+                    await operateCloseFriend('acceptApplication', { gid: app.gid });
+                    log('活动', `密友系统：自动同意「${app.name || app.gid}」的${app.relationName}申请`, {
+                        module: 'task',
+                        event: 'close_friend_daily',
+                        result: 'ok',
+                    });
+                } catch (err: any) {
+                    logWarn('活动', `自动同意密友申请(${app.gid})跳过: ${err?.message || err}`);
+                }
+            }
+        }
     } catch (error: any) {
-        logWarn('活动', `密友等级奖励检测失败: ${error?.message || error}`);
+        logWarn('活动', `密友系统自动化巡检失败: ${error?.message || error}`);
     }
+}
+
+async function performDailyCloseFriendAutomation(_force = false): Promise<void> {
+    await runCloseFriendAutomation({ autoRewards: true, autoAccept: false });
 }
 
 module.exports = {
     getCloseFriendState,
     operateCloseFriend,
+    runCloseFriendAutomation,
     performDailyCloseFriendAutomation,
 };

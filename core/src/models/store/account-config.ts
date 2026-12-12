@@ -152,6 +152,8 @@ function applyConfigSnapshot(snapshot: Record<string, any> | undefined, options:
                 (next.automation as any)[k] = normalizeRanchSetting(k, v);
             } else if (k === 'fertilizer_smart_seconds') {
                 (next.automation as any)[k] = Math.max(30, Math.min(3600, Number(v) || 300));
+            } else if (k === 'activity_check_minutes') {
+                (next.automation as any)[k] = Math.max(5, Math.min(180, Math.floor(Number(v) || 15)));
             } else {
                 (next.automation as any)[k] = !!v;
             }

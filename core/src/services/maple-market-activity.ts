@@ -33,7 +33,7 @@ type MapleOperationKey = keyof typeof OPERATIONS;
 
 // 单个账号 Worker 内的写操作串行队列，避免重复提交或并发扣减库存
 let mutationTail: Promise<any> = Promise.resolve();
-let lastAutoDateKey = '';
+let unavailableDateKey = '';
 
 function fail(code: string, message: string): never {
     throw Object.assign(new Error(message), { code });
@@ -606,9 +606,20 @@ function operateMapleMarketActivity(action: string, input: any = {}): Promise<an
     return pending;
 }
 
-async function performDailyMapleMarketAutomation(force = false): Promise<void> {
+interface MapleAutomationOptions {
+    force?: boolean;
+    autoRewards?: boolean;
+    autoSell?: boolean;
+}
+
+async function runMapleMarketAutomation(options: MapleAutomationOptions = {}): Promise<void> {
+    const autoRewards = options.autoRewards !== false;
+    const autoSell = options.autoSell === true;
+    if (!autoRewards && !autoSell) return;
+
     const today = getSystemDateKey();
-    if (!force && lastAutoDateKey === today) return;
+    if (!options.force && unavailableDateKey === today) return;
+
     try {
         const { entry } = await fetchRawMapleEntry();
         const head = entry.head;
@@ -622,59 +633,80 @@ async function performDailyMapleMarketAutomation(force = false): Promise<void> {
             && (startTimeSec <= 0 || nowSec >= startTimeSec)
             && (endTimeSec <= 0 || nowSec < endTimeSec);
         if (!active) {
-            lastAutoDateKey = today;
+            unavailableDateKey = today;
             return;
         }
         const isSettling = status === 3 || (settleStartSec > 0 && nowSec >= settleStartSec);
         const canTrade = !isSettling && status === 1;
 
-        if (canTrade && body.daily_state?.seed_claimed !== true) {
-            const seedReply = await operateMapleMarketActivity('claimSeed');
-            const gained = seedReply?.rewards?.[0]?.count || config.baseSeedCount;
-            recordOperation('taskClaim', 1);
-            log('活动', `以薯换福：自动领取每日红薯种子 ×${gained}`, {
-                module: 'task',
-                event: 'maple_market_daily',
-                result: 'ok',
-            });
+        if (autoRewards) {
+            if (canTrade && body.daily_state?.seed_claimed !== true) {
+                const seedReply = await operateMapleMarketActivity('claimSeed');
+                const gained = seedReply?.rewards?.[0]?.count || config.baseSeedCount;
+                recordOperation('taskClaim', 1);
+                log('活动', `以薯换福：自动领取每日红薯种子 ×${gained}`, {
+                    module: 'task',
+                    event: 'maple_market_daily',
+                    result: 'ok',
+                });
+            }
+
+            if (canTrade && body.daily_state?.shared !== true) {
+                const shareReply = await operateMapleMarketActivity('share');
+                const seedCount = shareReply?.rewards?.[0]?.count || 0;
+                const boost = shareReply?.shareResult?.boostAdded || 0;
+                const finalPrice = shareReply?.shareResult?.finalPrice || 0;
+                const boostDesc = boost > 0 ? `，收购价暴击 +${boost}（现价 ${finalPrice}）` : '';
+                const seedDesc = seedCount > 0 ? `，获得红薯种子 ×${seedCount}` : '';
+                log('活动', `以薯换福：完成每日店铺分享${seedDesc}${boostDesc}`, {
+                    module: 'task',
+                    event: 'maple_market_daily',
+                    result: 'ok',
+                });
+            }
+
+            if (toNum(body.pending_commission_count) > 0) {
+                const commReply = await operateMapleMarketActivity('claimCommission');
+                const coinGain = commReply?.rewards?.find((r: any) => r.id === config.activityCoinItemId)?.count || 0;
+                log('活动', `以薯换福：自动领取铺子分红福气币 ×${coinGain}`, {
+                    module: 'task',
+                    event: 'maple_market_daily',
+                    result: 'ok',
+                });
+            }
         }
 
-        if (canTrade && body.daily_state?.shared !== true) {
-            const shareReply = await operateMapleMarketActivity('share');
-            const seedCount = shareReply?.rewards?.[0]?.count || 0;
-            const boost = shareReply?.shareResult?.boostAdded || 0;
-            const finalPrice = shareReply?.shareResult?.finalPrice || 0;
-            const boostDesc = boost > 0 ? `，收购价暴击 +${boost}（现价 ${finalPrice}）` : '';
-            const seedDesc = seedCount > 0 ? `，获得红薯种子 ×${seedCount}` : '';
-            log('活动', `以薯换福：完成每日店铺分享${seedDesc}${boostDesc}`, {
-                module: 'task',
-                event: 'maple_market_daily',
-                result: 'ok',
-            });
+        if (autoSell && canTrade) {
+            const bagCounts = await readBagCounts();
+            if (bagCounts.cropAvailable > 0) {
+                const sellReply = await operateMapleMarketActivity('sell', { count: bagCounts.cropAvailable });
+                const sold = sellReply?.sellResult?.soldCount || bagCounts.cropAvailable;
+                const coinIncome = sellReply?.sellResult?.coinIncome || 0;
+                const finalPrice = sellReply?.sellResult?.finalPrice || 0;
+                recordOperation('sell', 1);
+                log('活动', `以薯换福：自动在自家铺子售出未上锁蜜薯 ×${sold}（单价 ${finalPrice}，获福气币 ×${coinIncome}）`, {
+                    module: 'task',
+                    event: 'maple_market_daily',
+                    result: 'ok',
+                });
+            }
         }
-
-        if (toNum(body.pending_commission_count) > 0) {
-            const commReply = await operateMapleMarketActivity('claimCommission');
-            const coinGain = commReply?.rewards?.find((r: any) => r.id === config.activityCoinItemId)?.count || 0;
-            log('活动', `以薯换福：自动领取铺子分红福气币 ×${coinGain}`, {
-                module: 'task',
-                event: 'maple_market_daily',
-                result: 'ok',
-            });
-        }
-
-        lastAutoDateKey = today;
     } catch (error: any) {
         if (error?.code === 'MAPLE_MARKET_UNAVAILABLE') {
-            lastAutoDateKey = today;
+            unavailableDateKey = today;
             return;
         }
-        logWarn('活动', `以薯换福每日福利执行失败: ${error?.message || error}`);
+        logWarn('活动', `以薯换福自动化巡检失败: ${error?.message || error}`);
     }
+}
+
+async function performDailyMapleMarketAutomation(force = false): Promise<void> {
+    await runMapleMarketAutomation({ force, autoRewards: true, autoSell: false });
 }
 
 module.exports = {
     getMapleMarketActivity,
     operateMapleMarketActivity,
+    runMapleMarketAutomation,
     performDailyMapleMarketAutomation,
 };

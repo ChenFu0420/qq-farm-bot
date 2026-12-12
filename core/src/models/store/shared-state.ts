@@ -62,6 +62,12 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         friend_help_protect_dog_ignore_exp_limit: true,
         task: true,
         activity_daily_rewards: true,
+        activity_travel_auto_dispatch: true,
+        activity_travel_auto_buy_food: false,
+        activity_cardbook_auto_unlock: false,
+        activity_maple_auto_sell: false,
+        activity_close_friend_auto_accept: false,
+        activity_check_minutes: 15,
         fertilizer_gift: false,
         fertilizer_buy_organic: false,
         fertilizer_buy_normal: false,
@@ -371,6 +377,8 @@ function normalizeAccountConfig(input: unknown, fallback: AccountConfig = accoun
                 (cfg.automation as any)[k] = normalizeRanchSetting(k, v);
             } else if (k === 'fertilizer_smart_seconds') {
                 cfg.automation.fertilizer_smart_seconds = Math.max(30, Math.min(3600, Number(v) || 300));
+            } else if (k === 'activity_check_minutes') {
+                cfg.automation.activity_check_minutes = Math.max(5, Math.min(180, Math.floor(Number(v) || 15)));
             } else {
                 (cfg.automation as any)[k] = !!v;
             }

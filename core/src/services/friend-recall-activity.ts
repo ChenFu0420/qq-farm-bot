@@ -24,7 +24,7 @@ const OPERATIONS = {
 type FriendRecallOpKey = keyof typeof OPERATIONS;
 
 let mutationTail: Promise<any> = Promise.resolve();
-let lastAutoDateKey = '';
+let unavailableDateKey = '';
 
 function fail(code: string, message: string): never {
     throw Object.assign(new Error(message), { code });
@@ -293,13 +293,14 @@ function operateFriendRecallActivity(action: string) {
     return pending;
 }
 
-async function performDailyFriendRecallAutomation(force = false): Promise<void> {
+async function runFriendRecallAutomation(options: { force?: boolean; autoRewards?: boolean } = {}): Promise<void> {
+    if (options.autoRewards === false) return;
     const today = getSystemDateKey();
-    if (!force && lastAutoDateKey === today) return;
+    if (!options.force && unavailableDateKey === today) return;
     try {
         const state = await getFriendRecallActivity({ includeLists: false });
         if (!state.active) {
-            lastAutoDateKey = today;
+            unavailableDateKey = today;
             return;
         }
         if (state.recall.canClaim) {
@@ -322,18 +323,22 @@ async function performDailyFriendRecallAutomation(force = false): Promise<void> 
                 result: 'ok',
             });
         }
-        lastAutoDateKey = today;
     } catch (error: any) {
         if (error?.code === 'FRIEND_RECALL_UNAVAILABLE') {
-            lastAutoDateKey = today;
+            unavailableDateKey = today;
             return;
         }
         logWarn('活动', `故友重逢奖励检测失败: ${error?.message || error}`);
     }
 }
 
+async function performDailyFriendRecallAutomation(force = false): Promise<void> {
+    await runFriendRecallAutomation({ force, autoRewards: true });
+}
+
 module.exports = {
     getFriendRecallActivity,
     operateFriendRecallActivity,
+    runFriendRecallAutomation,
     performDailyFriendRecallAutomation,
 };

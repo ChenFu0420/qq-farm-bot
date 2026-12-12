@@ -211,9 +211,6 @@ const ranchFeedStages = [
               <BaseSwitch v-model="settings.automation.task" class="automation-setting-item" label="自动做任务" />
             </div>
             <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.activity_daily_rewards" class="automation-setting-item" label="自动领取限时活动福利" />
-            </div>
-            <div class="automation-setting-item">
               <BaseSwitch v-model="settings.automation.sell" class="automation-setting-item" label="自动卖果实" />
             </div>
             <div class="automation-setting-item">
@@ -470,6 +467,62 @@ const ranchFeedStages = [
           </div>
           <p v-else class="mt-3 text-xs text-gray-500 dark:text-gray-400">
             到货提醒可单独开启；购买提醒需先打开自动购买。
+          </p>
+        </section>
+
+        <section class="farm-card rounded-2xl p-4">
+          <div class="mb-4 flex items-start gap-3">
+            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 dark:bg-emerald-900/25 dark:text-emerald-400">
+              <span class="i-carbon-compass text-xl" />
+            </div>
+            <div>
+              <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">
+                活动与玩法自动化
+              </h4>
+              <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                定时巡检川蜀纪行、宠物游历、明信片图册、以薯换福、故友重逢与密友系统
+              </p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.activity_daily_rewards" label="自动领取活动基础福利" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.activity_travel_auto_dispatch" label="宠物游历自动循环出游" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch
+                v-model="settings.automation.activity_travel_auto_buy_food"
+                label="游历食物不足自动补货"
+                :disabled="!settings.automation.activity_travel_auto_dispatch"
+              />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.activity_cardbook_auto_unlock" label="明信片碎片自动解锁" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.activity_maple_auto_sell" label="以薯换福自动卖蜜薯" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.activity_close_friend_auto_accept" label="密友自动同意建交申请" />
+            </div>
+            <div class="automation-setting-item sm:col-span-2">
+              <BaseInput
+                v-model.number="settings.automation.activity_check_minutes"
+                class="w-full"
+                label="活动自动化巡检间隔（分钟）"
+                type="number"
+                min="5"
+                max="180"
+                step="1"
+              />
+            </div>
+          </div>
+
+          <p class="mt-3 text-xs text-gray-500 leading-relaxed dark:text-gray-400">
+            基础福利含战令领奖、游历初始礼包/到期结算/信件、明信片进度奖/赠卡、蜜薯领种/分享抬价/分红及故友/密友等级奖。自动卖蜜薯仅出售未上锁蜜薯；自动同意密友仅处理建交申请，不会同意解除关系。
           </p>
         </section>
       </div>

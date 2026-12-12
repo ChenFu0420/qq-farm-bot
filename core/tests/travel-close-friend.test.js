@@ -106,6 +106,8 @@ test('Travel and CloseFriend daily automation claims battle pass, settle, letter
     const warehouse = require('../dist/services/warehouse');
     const origSend = network.sendMsgAsync;
     const origBag = warehouse.getBag;
+    const userState = network.getUserState();
+    const origGid = userState.gid;
 
     const nowSec = Math.floor(Date.now() / 1000);
     const calledMethods = [];
@@ -120,6 +122,7 @@ test('Travel and CloseFriend daily automation claims battle pass, settle, letter
     });
 
     try {
+        userState.gid = 100001;
         network.sendMsgAsync = async (service, method, body) => {
             calledMethods.push(`${service}.${method}`);
             if (service === 'gamepb.activitypb.ActivityService' && method === 'List') {
@@ -258,6 +261,204 @@ test('Travel and CloseFriend daily automation claims battle pass, settle, letter
         assert.ok(calledMethods.includes('gamepb.cardbookpb.CardBookService.ClaimCardGift'));
         assert.ok(calledMethods.includes('gamepb.closefriendpb.CloseFriendService.ClaimCloseFriendReward'));
     } finally {
+        userState.gid = origGid;
+        network.sendMsgAsync = origSend;
+        warehouse.getBag = origBag;
+    }
+});
+
+test('Full automation executes travel auto-buy/dispatch, card fragment unlock, maple auto-sell and safe close-friend auto-accept', async () => {
+    await loadProto();
+    const sharedState = require('../dist/models/store/shared-state');
+    const network = require('../dist/utils/network');
+    const warehouse = require('../dist/services/warehouse');
+    const origSend = network.sendMsgAsync;
+    const origBag = warehouse.getBag;
+    const userState = network.getUserState();
+    const origGid = userState.gid;
+
+    // 1. 校验自动化配置项默认值与边界归一化
+    const defCfg = sharedState.normalizeAccountConfig({});
+    assert.equal(defCfg.automation.activity_daily_rewards, true);
+    assert.equal(defCfg.automation.activity_travel_auto_dispatch, true);
+    assert.equal(defCfg.automation.activity_travel_auto_buy_food, false);
+    assert.equal(defCfg.automation.activity_cardbook_auto_unlock, false);
+    assert.equal(defCfg.automation.activity_maple_auto_sell, false);
+    assert.equal(defCfg.automation.activity_close_friend_auto_accept, false);
+    assert.equal(defCfg.automation.activity_check_minutes, 15);
+    assert.equal(sharedState.normalizeAccountConfig({ automation: { activity_check_minutes: 1 } }).automation.activity_check_minutes, 5);
+    assert.equal(sharedState.normalizeAccountConfig({ automation: { activity_check_minutes: 999 } }).automation.activity_check_minutes, 180);
+
+    let foodBought = false;
+    let fragmentCount = 12;
+    let unlockedCardId = 0;
+    let dispatchedReq = null;
+    let soldCount = 0;
+    const acceptedGids = [];
+    const nowSec = Math.floor(Date.now() / 1000);
+
+    warehouse.getBag = async () => ({
+        item_bag: {
+            items: [
+                { id: 1010, count: fragmentCount },
+                { id: 70110003, count: 1 }, // 小铜锅玩具
+                ...(foodBought ? [{ id: 8010011, count: 1 }] : []),
+                { id: 1032, count: 5, locked: false },
+                { id: 1032, count: 9, locked: true },
+            ],
+        },
+    });
+
+    try {
+        userState.gid = 100001;
+        network.sendMsgAsync = async (service, method, body) => {
+            if (service === 'gamepb.activitypb.ActivityService' && method === 'List') {
+                return {
+                    body: types.MapleMarketListReply.encode({
+                        groups: [{
+                            head: { id: '2026111707', name: '以薯换福', status: 1 },
+                            children: [{
+                                head: {
+                                    id: '2026111708',
+                                    group_id: '2026111707',
+                                    name: '以薯换福',
+                                    client_id: 191,
+                                    status: 1,
+                                    start_time: nowSec - 3600,
+                                    end_time: nowSec + 86400,
+                                },
+                                maple_market: {
+                                    activity_coin: 100,
+                                    base_price: 200,
+                                    daily_state: { seed_claimed: true, shared: true },
+                                },
+                            }],
+                        }],
+                    }).finish(),
+                };
+            }
+            if (service === 'gamepb.activitypb.ActivityService' && method === 'Operate') {
+                const req = types.MapleMarketOperateRequest.decode(body);
+                const cmd = Number(req.cmd);
+                if (cmd === 92) {
+                    return {
+                        body: types.MapleMarketOperateReply.encode({
+                            id: req.id,
+                            cmd: 92,
+                            maple_market_get_shop: { shop: { base_price: 200, boost_value: 20, remain_quota: 500 }, can_sell: true },
+                        }).finish(),
+                    };
+                }
+                if (cmd === 93) {
+                    soldCount = Number(req.maple_market_sell.sell_count);
+                    return {
+                        body: types.MapleMarketOperateReply.encode({
+                            id: req.id,
+                            cmd: 93,
+                            maple_market_sell: { sold_count: soldCount, final_price: 220, activity_coin_income: soldCount * 220 },
+                        }).finish(),
+                    };
+                }
+                if (cmd === 97) {
+                    return {
+                        body: types.MapleMarketOperateReply.encode({
+                            id: req.id,
+                            cmd: 97,
+                            maple_market_get_goods_list: { goods: [], activity_coin: 100 },
+                        }).finish(),
+                    };
+                }
+            }
+            if (service === 'gamepb.travelpb.TravelService') {
+                if (method === 'GetTravelInfo') {
+                    return {
+                        body: types.TravelGetTravelInfoReply.encode({
+                            summary: {
+                                travel_profile: { level: 1, exp: 0 },
+                                travel_state: { phase: [{ dog_id: 90001, phase: 0 }] },
+                                goods_list: [{ id: 501, item_id: 8010011, item_count: 1, price: 10, limit_count: 10, bought_num: 0, unlocked: true }],
+                            },
+                        }).finish(),
+                    };
+                }
+                if (method === 'GetMap') return { body: types.TravelGetMapReply.encode({ cities: [] }).finish() };
+                if (method === 'BuyGoods') {
+                    foodBought = true;
+                    return { body: types.TravelBuyGoodsReply.encode({ get_items: [{ id: 8010011, count: 1 }] }).finish() };
+                }
+                if (method === 'PlaceItem') {
+                    dispatchedReq = types.TravelPlaceItemRequest.decode(body);
+                    return { body: types.TravelPlaceItemReply.encode({}).finish() };
+                }
+            }
+            if (service === 'gamepb.cardbookpb.CardBookService') {
+                if (method === 'GetCardBook') {
+                    return {
+                        body: types.CardBookGetCardBookReply.encode({
+                            cards: unlockedCardId ? [{ card_id: unlockedCardId, count: 1 }] : [],
+                            books: [{ book_id: 1, claimed_reward_ids: [] }],
+                        }).finish(),
+                    };
+                }
+                if (method === 'GetDailyQuota') return { body: types.CardBookGetDailyQuotaReply.encode({ daily_gift_remaining: 3, daily_request_remaining: 1 }).finish() };
+                if (method === 'GetCardInbox') return { body: types.CardBookGetCardInboxReply.encode({ messages: [] }).finish() };
+                if (method === 'UnlockCardByFragment') {
+                    const req = types.CardBookUnlockCardByFragmentRequest.decode(body);
+                    unlockedCardId = Number(req.card_id);
+                    fragmentCount = 2;
+                    return { body: types.CardBookUnlockCardByFragmentReply.encode({ card: { card_id: unlockedCardId, count: 1 } }).finish() };
+                }
+            }
+            if (service === 'gamepb.closefriendpb.CloseFriendService') {
+                if (method === 'GetCloseFriends') return { body: types.CloseFriendGetCloseFriendsReply.encode({ is_open: true, close_friends: [] }).finish() };
+                if (method === 'GetCloseFriendInteractions') return { body: types.CloseFriendGetCloseFriendInteractionsReply.encode({ reward_record: [], records: [] }).finish() };
+                if (method === 'GetCloseFriendCandidates') return { body: types.CloseFriendGetCloseFriendCandidatesReply.encode({ candidates: [] }).finish() };
+                if (method === 'GetCloseFriendApplications') {
+                    return {
+                        body: types.CloseFriendGetCloseFriendApplicationsReply.encode({
+                            applications: [
+                                { gid: 1001, name: '新密友', apply_type: 1, relation_type: 4 },
+                                { gid: 2002, name: '申请解除者', apply_type: 2, relation_type: 4 },
+                            ],
+                        }).finish(),
+                    };
+                }
+                if (method === 'AcceptCloseFriend') {
+                    const req = types.CloseFriendAcceptCloseFriendRequest.decode(body);
+                    acceptedGids.push(Number(req.gid));
+                    return { body: types.CloseFriendAcceptCloseFriendReply.encode({}).finish() };
+                }
+            }
+            throw new Error(`Unexpected RPC ${service}.${method}`);
+        };
+
+        delete require.cache[require.resolve('../dist/services/travel-activity')];
+        delete require.cache[require.resolve('../dist/services/maple-market-activity')];
+        delete require.cache[require.resolve('../dist/services/close-friend-activity')];
+        const travelSvc = require('../dist/services/travel-activity');
+        const mapleSvc = require('../dist/services/maple-market-activity');
+        const cfSvc = require('../dist/services/close-friend-activity');
+
+        await travelSvc.runTravelAutomation({
+            autoRewards: true,
+            autoDispatch: true,
+            autoBuyFood: true,
+            autoUnlockCard: true,
+        });
+        assert.equal(foodBought, true, 'should auto-buy food when stock is empty');
+        assert.ok(dispatchedReq, 'should auto-dispatch idle dog');
+        assert.equal(Number(dispatchedReq.dog_id), 90001);
+        assert.equal(Number(dispatchedReq.foods[0].id), 8010011);
+        assert.equal(Number(dispatchedReq.toys[0].id), 70110003);
+        assert.equal(unlockedCardId, 1700002, 'should unlock lowest fragment cost card first');
+
+        await mapleSvc.runMapleMarketAutomation({ force: true, autoRewards: false, autoSell: true });
+        assert.equal(soldCount, 5, 'should only sell unlocked sweet potatoes (5), leaving locked (9) intact');
+
+        await cfSvc.runCloseFriendAutomation({ autoRewards: false, autoAccept: true });
+        assert.deepEqual(acceptedGids, [1001], 'should only auto-accept establish applications (type=1), never dissolve (type=2)');
+    } finally {
+        userState.gid = origGid;
         network.sendMsgAsync = origSend;
         warehouse.getBag = origBag;
     }

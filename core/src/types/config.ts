@@ -30,6 +30,12 @@ export interface AutomationConfig extends RanchAutomationConfig {
   friend_help_protect_dog_ignore_exp_limit: boolean;
   task: boolean;
   activity_daily_rewards: boolean;
+  activity_travel_auto_dispatch: boolean;
+  activity_travel_auto_buy_food: boolean;
+  activity_cardbook_auto_unlock: boolean;
+  activity_maple_auto_sell: boolean;
+  activity_close_friend_auto_accept: boolean;
+  activity_check_minutes: number;
   fertilizer_gift: boolean;
   fertilizer_buy_organic: boolean;
   fertilizer_buy_normal: boolean;

@@ -193,6 +193,72 @@ function runRanchRoutine(detached = false): Promise<void> {
 }
 const workerScheduler = createScheduler('worker');
 
+const ACTIVITY_AUTO_KEYS = [
+    'activity_daily_rewards',
+    'activity_travel_auto_dispatch',
+    'activity_travel_auto_buy_food',
+    'activity_cardbook_auto_unlock',
+    'activity_maple_auto_sell',
+    'activity_close_friend_auto_accept',
+] as const;
+
+function isAnyActivityAutomationEnabled(auto: any): boolean {
+    if (!auto) return true;
+    return auto.activity_daily_rewards !== false
+        || auto.activity_travel_auto_dispatch === true
+        || auto.activity_travel_auto_buy_food === true
+        || auto.activity_cardbook_auto_unlock === true
+        || auto.activity_maple_auto_sell === true
+        || auto.activity_close_friend_auto_accept === true;
+}
+
+async function runActivityAutomationCycle(force: boolean = false): Promise<void> {
+    if (!loginReady) return;
+    const auto = getAutomation();
+    if (!isAnyActivityAutomationEnabled(auto)) return;
+    if (!force && !isGatewayHealthyForBusiness(getGatewayLoad())) return;
+
+    const autoRewards = auto.activity_daily_rewards !== false;
+    await require('../services/maple-market-activity').runMapleMarketAutomation({
+        force,
+        autoRewards,
+        autoSell: auto.activity_maple_auto_sell === true,
+    });
+    if (!loginReady) return;
+    await require('../services/friend-recall-activity').runFriendRecallAutomation({
+        force,
+        autoRewards,
+    });
+    if (!loginReady) return;
+    await require('../services/travel-activity').runTravelAutomation({
+        autoRewards,
+        autoDispatch: auto.activity_travel_auto_dispatch === true,
+        autoBuyFood: auto.activity_travel_auto_buy_food === true,
+        autoUnlockCard: auto.activity_cardbook_auto_unlock === true,
+    });
+    if (!loginReady) return;
+    await require('../services/close-friend-activity').runCloseFriendAutomation({
+        autoRewards,
+        autoAccept: auto.activity_close_friend_auto_accept === true,
+    });
+}
+
+function stopActivityAutomationTimer(): void {
+    workerScheduler.clear('activity_automation_interval');
+    workerScheduler.clear('activity_daily_immediate_after_save');
+}
+
+function startActivityAutomationTimer(): void {
+    stopActivityAutomationTimer();
+    const auto = getAutomation();
+    if (!loginReady || !isAnyActivityAutomationEnabled(auto)) return;
+    const intervalMinutes = Math.max(5, Math.min(180, Math.floor(Number(auto.activity_check_minutes) || 15)));
+    workerScheduler.setIntervalTask('activity_automation_interval', intervalMinutes * 60 * 1000, () => {
+        if (!loginReady) return;
+        runExclusiveAutomationTask('activity_automation', () => runWithRequestClass('farm', () => runActivityAutomationCycle(false))).catch(() => null);
+    }, { preventOverlap: true });
+}
+
 async function runDailyRoutines(force: boolean = false): Promise<void> {
     if (!loginReady) return;
     try {
@@ -202,12 +268,7 @@ async function runDailyRoutines(force: boolean = false): Promise<void> {
         await performDailyMonthCardGift(force);
         await buyFreeGifts(force);
         await performDailyVipGift(force);
-        if (getAutomation().activity_daily_rewards !== false) {
-            await require('../services/maple-market-activity').performDailyMapleMarketAutomation(force);
-            await require('../services/friend-recall-activity').performDailyFriendRecallAutomation(force);
-            await require('../services/travel-activity').performDailyTravelAutomation(force);
-            await require('../services/close-friend-activity').performDailyCloseFriendAutomation(force);
-        }
+        await runActivityAutomationCycle(force);
     } catch (e: any) {
         log('系统', `每日任务调度失败: ${e.message}`, { module: 'system', event: '每日任务', result: 'error' });
     }
@@ -517,6 +578,7 @@ function startBusinessLoops(): void {
     startUnifiedScheduler();
     startDailyRoutineTimer(false);
     startMysteryShopTimer();
+    startActivityAutomationTimer();
 }
 
 function runMysteryShopTick(): Promise<void> {
@@ -613,20 +675,18 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
                 });
             }
 
-            const prevActivityAuto = prevAuto?.activity_daily_rewards !== false;
-            const nextActivityAuto = nextAuto?.activity_daily_rewards !== false;
-            if (!prevActivityAuto && nextActivityAuto) {
+            const activitySwitchTurnedOn = ACTIVITY_AUTO_KEYS.some(key => !prevAuto?.[key] && nextAuto?.[key] === true);
+            const activityIntervalChanged = Number(prevAuto?.activity_check_minutes || 15) !== Number(nextAuto?.activity_check_minutes || 15);
+            if (activitySwitchTurnedOn || activityIntervalChanged || isAnyActivityAutomationEnabled(prevAuto) !== isAnyActivityAutomationEnabled(nextAuto)) {
+                startActivityAutomationTimer();
+            }
+            if (activitySwitchTurnedOn) {
                 workerScheduler.setTimeoutTask('activity_daily_immediate_after_save', 600, async () => {
-                    if (!loginReady || getAutomation().activity_daily_rewards === false) return;
+                    if (!loginReady || !isAnyActivityAutomationEnabled(getAutomation())) return;
                     try {
-                        await runExclusiveAutomationTask('activity_daily_immediate', async () => {
-                            await require('../services/maple-market-activity').performDailyMapleMarketAutomation(true);
-                            await require('../services/friend-recall-activity').performDailyFriendRecallAutomation(true);
-                            await require('../services/travel-activity').performDailyTravelAutomation(true);
-                            await require('../services/close-friend-activity').performDailyCloseFriendAutomation(true);
-                        });
+                        await runExclusiveAutomationTask('activity_daily_immediate', () => runWithRequestClass('farm', () => runActivityAutomationCycle(true)));
                     } catch (e: any) {
-                        log('活动', `保存配置后执行限时活动福利检测失败: ${e.message}`, {
+                        log('活动', `保存配置后执行活动自动化巡检失败: ${e.message}`, {
                             module: 'task',
                             event: 'activity_daily',
                             result: 'error',
@@ -882,6 +942,7 @@ function quiesceBot(reason: string, detach = false): void | Promise<void> {
     stopFarmCheckLoop();
     stopFriendCheckLoop();
     stopDailyRoutineTimer();
+    stopActivityAutomationTimer();
     cleanupTaskSystem();
     workerScheduler.clearAll();
     detachRuntimeListeners();
