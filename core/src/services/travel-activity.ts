@@ -403,8 +403,10 @@ function formatTravelSummaryDto(summary: any, citiesRaw: any[], bagMap: Map<numb
 }
 
 async function fetchCardBookDto(fragmentCount: number, includeInbox: boolean): Promise<any> {
+    const defaultBookId = Number(travelBundle.cardBook.books[0]?.bookId || 1);
     try {
-        const reqBuf = types.CardBookGetCardBookRequest.encode({ category_id: 0, book_id: 0 }).finish();
+        // 官方客户端固定传 category_id=1（旅行明信片图册分类），book_id=0 表示拉取全部分册
+        const reqBuf = types.CardBookGetCardBookRequest.encode({ category_id: 1, book_id: 0 }).finish();
         const res = await sendMsgAsync('gamepb.cardbookpb.CardBookService', 'GetCardBook', reqBuf);
         const reply = types.CardBookGetCardBookReply.decode(res.body);
 
@@ -437,7 +439,7 @@ async function fetchCardBookDto(fragmentCount: number, includeInbox: boolean): P
         });
 
         const uniqueOwnedCount = cards.filter((c: any) => c.owned).length;
-        const claimedSet = bookStateMap.get(1) || new Set<number>();
+        const claimedSet = bookStateMap.get(defaultBookId) || new Set<number>();
         const progressRewards = travelBundle.cardBook.progressRewards.map((r: any) => {
             const claimed = claimedSet.has(r.id);
             const reached = uniqueOwnedCount >= r.requiredCount;
@@ -488,7 +490,7 @@ async function fetchCardBookDto(fragmentCount: number, includeInbox: boolean): P
 
         return {
             unlocked: true,
-            bookId: 1,
+            bookId: defaultBookId,
             bookName: travelBundle.cardBook.books[0]?.name || '四川图册',
             ownedCount: uniqueOwnedCount,
             totalCount: cards.length,
@@ -501,10 +503,11 @@ async function fetchCardBookDto(fragmentCount: number, includeInbox: boolean): P
             cards,
             inbox,
         };
-    } catch {
+    } catch (err: any) {
+        logWarn('系统', `拉取明信片图册状态失败: ${err?.message || err}`);
         return {
             unlocked: false,
-            bookId: 1,
+            bookId: defaultBookId,
             bookName: travelBundle.cardBook.books[0]?.name || '四川图册',
             ownedCount: 0,
             totalCount: travelBundle.cardBook.cards.length,

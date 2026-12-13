@@ -393,6 +393,8 @@ test('Full automation executes travel auto-buy/dispatch, card fragment unlock, m
             }
             if (service === 'gamepb.cardbookpb.CardBookService') {
                 if (method === 'GetCardBook') {
+                    const req = types.CardBookGetCardBookRequest.decode(body);
+                    assert.equal(Number(req.category_id), 1, 'GetCardBook must send category_id=1');
                     return {
                         body: types.CardBookGetCardBookReply.encode({
                             cards: unlockedCardId ? [{ card_id: unlockedCardId, count: 1 }] : [],
