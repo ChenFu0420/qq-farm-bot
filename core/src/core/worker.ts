@@ -212,6 +212,18 @@ function isAnyActivityAutomationEnabled(auto: any): boolean {
         || auto.activity_close_friend_auto_accept === true;
 }
 
+function scheduleTravelWakeup(nextWakeAtMs: number): void {
+    workerScheduler.clear('activity_travel_wakeup');
+    if (!loginReady || !Number.isFinite(nextWakeAtMs) || nextWakeAtMs <= 0) return;
+    const auto = getAutomation();
+    if (!isAnyActivityAutomationEnabled(auto)) return;
+    const delayMs = Math.max(5000, Math.min(6 * 60 * 60 * 1000, nextWakeAtMs - Date.now()));
+    workerScheduler.setTimeoutTask('activity_travel_wakeup', delayMs, () => {
+        if (!loginReady) return;
+        runExclusiveAutomationTask('activity_automation', () => runWithRequestClass('farm', () => runActivityAutomationCycle(false))).catch(() => null);
+    });
+}
+
 async function runActivityAutomationCycle(force: boolean = false): Promise<void> {
     if (!loginReady) return;
     const auto = getAutomation();
@@ -230,12 +242,15 @@ async function runActivityAutomationCycle(force: boolean = false): Promise<void>
         autoRewards,
     });
     if (!loginReady) return;
-    await require('../services/travel-activity').runTravelAutomation({
+    const travelResult = await require('../services/travel-activity').runTravelAutomation({
         autoRewards,
         autoDispatch: auto.activity_travel_auto_dispatch === true,
         autoBuyFood: auto.activity_travel_auto_buy_food === true,
         autoUnlockCard: auto.activity_cardbook_auto_unlock === true,
     });
+    if (travelResult && Number(travelResult.nextWakeAtMs) > 0) {
+        scheduleTravelWakeup(Number(travelResult.nextWakeAtMs));
+    }
     if (!loginReady) return;
     await require('../services/close-friend-activity').runCloseFriendAutomation({
         autoRewards,
@@ -246,6 +261,7 @@ async function runActivityAutomationCycle(force: boolean = false): Promise<void>
 function stopActivityAutomationTimer(): void {
     workerScheduler.clear('activity_automation_interval');
     workerScheduler.clear('activity_daily_immediate_after_save');
+    workerScheduler.clear('activity_travel_wakeup');
 }
 
 function startActivityAutomationTimer(): void {
@@ -680,7 +696,7 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
             if (activitySwitchTurnedOn || activityIntervalChanged || isAnyActivityAutomationEnabled(prevAuto) !== isAnyActivityAutomationEnabled(nextAuto)) {
                 startActivityAutomationTimer();
             }
-            if (activitySwitchTurnedOn) {
+            if ((activitySwitchTurnedOn || activityIntervalChanged) && isAnyActivityAutomationEnabled(nextAuto)) {
                 workerScheduler.setTimeoutTask('activity_daily_immediate_after_save', 600, async () => {
                     if (!loginReady || !isAnyActivityAutomationEnabled(getAutomation())) return;
                     try {

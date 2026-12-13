@@ -30,7 +30,9 @@ const CARD_MAP = new Map<number, any>(travelBundle.cardBook.cards.map((c: any) =
 
 // 单 Worker 串行写队列，避免对游戏网关产生并发冲突
 let mutationTail: Promise<any> = Promise.resolve();
+let lastDispatchSkipKey = '';
 const FOOD_ID_SET = new Set<number>(travelBundle.travel.foods.map((f: any) => f.foodId));
+const TRAVEL_DOG_ID_SET = new Set<number>(travelBundle.travel.dogs.map((d: any) => d.dogId));
 
 function fail(code: string, message: string): never {
     throw Object.assign(new Error(message), { code });
@@ -233,7 +235,37 @@ function formatSettleView(settle: any): any | null {
     };
 }
 
-function formatTravelSummaryDto(summary: any, citiesRaw: any[], bagMap: Map<number, number>, nowSec: number): any {
+async function fetchOwnedTravelDogIds(): Promise<number[]> {
+    try {
+        if (!types.GetDogInfoRequest || !types.GetDogInfoReply) return [];
+        const body = types.GetDogInfoRequest.encode(types.GetDogInfoRequest.create({})).finish();
+        const res = await sendMsgAsync('gamepb.dogpb.DogService', 'GetDogInfo', body);
+        const reply = types.GetDogInfoReply.decode(res.body);
+        const currentDogId = Math.max(0, toNum(reply?.current_dog_id ?? reply?.currentDogId));
+        const ordered: number[] = [];
+        if (currentDogId > 0 && TRAVEL_DOG_ID_SET.has(currentDogId)) {
+            ordered.push(currentDogId);
+        }
+        for (const raw of reply?.dogs || []) {
+            const id = Math.max(0, toNum(raw?.id));
+            const owned = toNum(raw?.owned ?? raw?.field_7) === 1 || id === currentDogId;
+            if (owned && id > 0 && TRAVEL_DOG_ID_SET.has(id) && !ordered.includes(id)) {
+                ordered.push(id);
+            }
+        }
+        return ordered;
+    } catch {
+        return [];
+    }
+}
+
+function formatTravelSummaryDto(
+    summary: any,
+    citiesRaw: any[],
+    bagMap: Map<number, number>,
+    nowSec: number,
+    ownedDogIds: number[] = [],
+): any {
     const profile = summary?.travel_profile || {};
     const level = Math.max(1, toNum(profile.level) || 1);
     const exp = Math.max(0, toNum(profile.exp));
@@ -252,6 +284,7 @@ function formatTravelSummaryDto(summary: any, citiesRaw: any[], bagMap: Map<numb
         if (id > 0) fatigueMap.set(id, Math.max(0, toNum(entry?.fatigue_until)));
     }
     const dogIds = new Set<number>([
+        ...ownedDogIds,
         ...phaseMap.keys(),
         ...fatigueMap.keys(),
     ]);
@@ -361,6 +394,7 @@ function formatTravelSummaryDto(summary: any, citiesRaw: any[], bagMap: Map<numb
 
     const pendingSettle = formatSettleView(summary?.pending);
     const hasPendingPhase = dogs.some((d: any) => d.phase === 3);
+    const hasActiveTrip = dogs.some((d: any) => d.phase === 1 || d.phase === 2 || d.phase === 3);
     const initialPending = summary?.initial_item?.pending === true;
     const initialItems = (summary?.initial_item?.items || []).map(rewardItemDto);
 
@@ -398,7 +432,7 @@ function formatTravelSummaryDto(summary: any, citiesRaw: any[], bagMap: Map<numb
         },
         pendingSettle,
         canClaimSettle: !!pendingSettle || hasPendingPhase,
-        canStartTravel: !pendingSettle && !hasPendingPhase && dogs.some((d: any) => d.phase === 0 && !d.fatigued),
+        canStartTravel: !pendingSettle && !hasActiveTrip && dogs.some((d: any) => d.phase === 0 && !d.fatigued),
     };
 }
 
@@ -561,8 +595,10 @@ async function getTravelActivity(options: { includeDiaries?: boolean; includeInb
         } catch {
             citiesRaw = [];
         }
-        travel = formatTravelSummaryDto(infoReply.summary, citiesRaw, bag.bagMap, nowSec);
-    } catch {
+        const ownedDogIds = await fetchOwnedTravelDogIds();
+        travel = formatTravelSummaryDto(infoReply.summary, citiesRaw, bag.bagMap, nowSec, ownedDogIds);
+    } catch (err: any) {
+        logWarn('系统', `拉取宠物游历状态失败: ${err?.message || err}`);
         travel = {
             unlocked: false,
             profile: { level: 1, exp: 0, nextLevelExp: 200 },
@@ -796,17 +832,88 @@ interface TravelAutomationOptions {
     autoUnlockCard?: boolean;
 }
 
-async function runTravelAutomation(options: TravelAutomationOptions = {}): Promise<void> {
+interface TravelAutomationResult {
+    nextWakeAtMs: number;
+}
+
+function formatRemainShort(targetMs: number, nowMs: number): string {
+    const diffSec = Math.max(1, Math.ceil((targetMs - nowMs) / 1000));
+    if (diffSec < 60) return `${diffSec} 秒`;
+    const mins = Math.floor(diffSec / 60);
+    const secs = diffSec % 60;
+    if (mins < 60) return secs > 0 ? `${mins} 分 ${secs} 秒` : `${mins} 分钟`;
+    const hours = Math.floor(mins / 60);
+    const remMins = mins % 60;
+    return remMins > 0 ? `${hours} 小时 ${remMins} 分` : `${hours} 小时`;
+}
+
+function logDispatchSkipOnce(key: string, message: string): void {
+    if (lastDispatchSkipKey === key) return;
+    lastDispatchSkipKey = key;
+    log('活动', message, {
+        module: 'task',
+        event: 'travel_daily',
+        result: 'skipped',
+    });
+}
+
+function computeTravelNextWakeAtMs(travelState: any, nowMs: number): number {
+    if (!travelState?.unlocked) return 0;
+    const candidates: number[] = [];
+    const dogs = travelState.dogs || [];
+    const activeDog = dogs.find((d: any) => d.phase === 1 || d.phase === 2);
+    if (activeDog) {
+        const endAt = activeDog.phase === 2 ? Number(travelState.travelEndAt || 0) : Number(travelState.prepareEndAt || 0);
+        if (endAt > nowMs) candidates.push(endAt + 5000);
+    } else if (dogs.length > 0 && !dogs.some((d: any) => d.phase === 0 && !d.fatigued)) {
+        const fatigueEnds = dogs
+            .map((d: any) => Number(d.fatigueUntil || 0))
+            .filter((ts: number) => ts > nowMs);
+        if (fatigueEnds.length > 0) {
+            candidates.push(Math.min(...fatigueEnds) + 5000);
+        }
+    }
+    return candidates.length > 0 ? Math.min(...candidates) : 0;
+}
+
+async function runTravelAutomation(options: TravelAutomationOptions = {}): Promise<TravelAutomationResult> {
     const autoRewards = options.autoRewards !== false;
     const autoDispatch = options.autoDispatch === true;
     const autoBuyFood = options.autoBuyFood === true;
     const autoUnlockCard = options.autoUnlockCard === true;
-    if (!autoRewards && !autoDispatch && !autoBuyFood && !autoUnlockCard) return;
+    if (!autoRewards && !autoDispatch && !autoBuyFood && !autoUnlockCard) {
+        return { nextWakeAtMs: 0 };
+    }
 
     try {
         let state = await getTravelActivity({ includeInbox: autoRewards });
 
-        // 1. 基础福利自动领取：川蜀战令、游历初始礼包/到期结算/信件、明信片进度奖/收件箱赠卡
+        // 1. 游历循环前置：只要开启自动领奖或自动派遣，就先领初始行囊并结算已完成的游历，避免卡在待结算
+        if ((autoRewards || autoDispatch) && state.travel?.unlocked) {
+            if (state.travel.initialItem?.pending) {
+                const res = await operateTravelActivity('claimInitialItem');
+                if (res?.activity) state = res.activity;
+                log('活动', '宠物游历：自动领取初始行囊礼包', {
+                    module: 'task',
+                    event: 'travel_daily',
+                    result: 'ok',
+                });
+            }
+            if (state.travel.canClaimSettle) {
+                const res = await operateTravelActivity('claimSettle');
+                if (res?.activity) state = res.activity;
+                const summary = (res.rewards || []).map((r: any) => `${r.name}×${r.count}`).slice(0, 4).join('、') || '游历收益';
+                recordOperation('taskClaim', 1);
+                lastDispatchSkipKey = '';
+                log('活动', `宠物游历：自动结算游历收获（${summary}）`, {
+                    module: 'task',
+                    event: 'travel_daily',
+                    result: 'ok',
+                });
+            }
+        }
+
+        // 2. 基础福利自动领取：川蜀战令、游历信件、明信片进度奖/收件箱赠卡
         if (autoRewards) {
             if (state.battlePass?.canClaimAll) {
                 const res = await operateTravelActivity('claimPass', { tierId: 0 });
@@ -820,38 +927,16 @@ async function runTravelAutomation(options: TravelAutomationOptions = {}): Promi
                 });
             }
 
-            if (state.travel?.unlocked) {
-                if (state.travel.initialItem?.pending) {
-                    const res = await operateTravelActivity('claimInitialItem');
-                    if (res?.activity) state = res.activity;
-                    log('活动', '宠物游历：自动领取初始行囊礼包', {
-                        module: 'task',
-                        event: 'travel_daily',
-                        result: 'ok',
-                    });
-                }
-                if (state.travel.canClaimSettle) {
-                    const res = await operateTravelActivity('claimSettle');
-                    if (res?.activity) state = res.activity;
-                    const summary = (res.rewards || []).map((r: any) => `${r.name}×${r.count}`).slice(0, 4).join('、') || '游历收益';
-                    recordOperation('taskClaim', 1);
-                    log('活动', `宠物游历：自动结算游历收获（${summary}）`, {
-                        module: 'task',
-                        event: 'travel_daily',
-                        result: 'ok',
-                    });
-                }
-                if ((state.travel.letters || []).length > 0) {
-                    const count = state.travel.letters.length;
-                    const res = await operateTravelActivity('claimLetter', { uid: 0 });
-                    if (res?.activity) state = res.activity;
-                    recordOperation('taskClaim', 1);
-                    log('活动', `宠物游历：自动领取 ${count} 封旅行信件奖励`, {
-                        module: 'task',
-                        event: 'travel_daily',
-                        result: 'ok',
-                    });
-                }
+            if (state.travel?.unlocked && (state.travel.letters || []).length > 0) {
+                const count = state.travel.letters.length;
+                const res = await operateTravelActivity('claimLetter', { uid: 0 });
+                if (res?.activity) state = res.activity;
+                recordOperation('taskClaim', 1);
+                log('活动', `宠物游历：自动领取 ${count} 封旅行信件奖励`, {
+                    module: 'task',
+                    event: 'travel_daily',
+                    result: 'ok',
+                });
             }
 
             if (state.cardBook?.unlocked) {
@@ -879,7 +964,7 @@ async function runTravelAutomation(options: TravelAutomationOptions = {}): Promi
             }
         }
 
-        // 2. 明信片图册：按碎片消耗从低到高自动解锁未拥有卡牌
+        // 3. 明信片图册：按碎片消耗从低到高自动解锁未拥有卡牌
         if (autoUnlockCard && state.cardBook?.unlocked) {
             let unlockedCount = 0;
             // 单轮最多连续解锁 10 张，避免长串 RPC 占用网关过久
@@ -910,59 +995,94 @@ async function runTravelAutomation(options: TravelAutomationOptions = {}): Promi
             }
         }
 
-        // 3. 宠物游历：自动补货食物 + 自动装包派宠出发
-        if (autoDispatch && state.travel?.unlocked && state.travel.canStartTravel) {
-            const idleDog = (state.travel.dogs || []).find((d: any) => d.phase === 0 && !d.fatigued);
-            if (idleDog) {
-                const pickFood = (travelState: any) => {
-                    const level = travelState.profile?.level || 1;
-                    const inStock = (travelState.foods || []).filter((f: any) => f.count > 0);
-                    const levelMatched = inStock.filter((f: any) => (f.requiredLevel || 1) <= level);
-                    const pool = levelMatched.length > 0 ? levelMatched : inStock;
-                    return pool.sort((a: any, b: any) => (b.requiredLevel || 1) - (a.requiredLevel || 1) || a.id - b.id)[0] || null;
-                };
-
-                let chosenFood = pickFood(state.travel);
-                if (!chosenFood && autoBuyFood) {
-                    const buyCandidate = (state.travel.goods || [])
-                        .filter((g: any) => g.unlocked && !g.soldOut && FOOD_ID_SET.has(g.item?.id))
-                        .sort((a: any, b: any) => a.price - b.price || a.goodsId - b.goodsId)[0];
-                    if (buyCandidate) {
-                        try {
-                            const buyRes = await operateTravelActivity('buyGoods', { goodsId: buyCandidate.goodsId, num: 1 });
-                            if (buyRes?.activity) state = buyRes.activity;
-                            log('活动', `宠物游历：库存食物为空，自动补购「${buyCandidate.item.name}」×1`, {
-                                module: 'task',
-                                event: 'travel_daily',
-                                result: 'ok',
-                            });
-                            chosenFood = pickFood(state.travel);
-                        } catch (buyErr: any) {
-                            logWarn('活动', `宠物游历自动补购食物跳过: ${buyErr?.message || buyErr}`);
-                        }
+        // 4. 宠物游历：自动补货食物 + 自动装包派宠出发
+        if (autoDispatch && state.travel?.unlocked) {
+            const nowMs = state.serverTime || Date.now();
+            if (!state.travel.canStartTravel) {
+                const activeDog = (state.travel.dogs || []).find((d: any) => d.phase === 1 || d.phase === 2);
+                if (activeDog) {
+                    const endAt = activeDog.phase === 2 ? Number(state.travel.travelEndAt || 0) : Number(state.travel.prepareEndAt || 0);
+                    const remainText = endAt > nowMs ? `，约 ${formatRemainShort(endAt, nowMs)} 后完成` : '';
+                    logDispatchSkipOnce(
+                        `active:${activeDog.dogId}:${activeDog.phase}:${endAt}`,
+                        `宠物游历：「${activeDog.name}」当前${activeDog.phaseText}${remainText}，等待完成后自动结算并继续出发`,
+                    );
+                } else {
+                    const fatiguedDogs = (state.travel.dogs || []).filter((d: any) => d.fatigued);
+                    if (fatiguedDogs.length > 0) {
+                        const earliest = Math.min(...fatiguedDogs.map((d: any) => Number(d.fatigueUntil || 0)).filter((ts: number) => ts > nowMs));
+                        const remainText = earliest > nowMs ? `，最早约 ${formatRemainShort(earliest, nowMs)} 后恢复` : '';
+                        logDispatchSkipOnce(
+                            `fatigued:${earliest || 0}`,
+                            `宠物游历：当前可用宠物均处于疲劳中${remainText}，暂缓自动派遣`,
+                        );
                     }
                 }
+            } else {
+                const idleDog = (state.travel.dogs || []).find((d: any) => d.phase === 0 && !d.fatigued);
+                if (idleDog) {
+                    const pickFood = (travelState: any) => {
+                        const level = travelState.profile?.level || 1;
+                        const inStock = (travelState.foods || []).filter((f: any) => f.count > 0);
+                        const levelMatched = inStock.filter((f: any) => (f.requiredLevel || 1) <= level);
+                        const pool = levelMatched.length > 0 ? levelMatched : inStock;
+                        return pool.sort((a: any, b: any) => (b.requiredLevel || 1) - (a.requiredLevel || 1) || a.id - b.id)[0] || null;
+                    };
 
-                if (chosenFood) {
-                    const chosenToy = (state.travel.toys || []).find((t: any) => t.count > 0) || null;
-                    await operateTravelActivity('placeItem', {
-                        dogId: idleDog.dogId,
-                        foodId: chosenFood.id,
-                        foodCount: 1,
-                        toyId: chosenToy ? chosenToy.id : 0,
-                        toyCount: chosenToy ? 1 : 0,
-                    });
-                    const toyDesc = chosenToy ? ` + 「${chosenToy.name}」` : '';
-                    log('活动', `宠物游历：自动派遣「${idleDog.name}」携带「${chosenFood.name}」${toyDesc}出发游历`, {
-                        module: 'task',
-                        event: 'travel_daily',
-                        result: 'ok',
-                    });
+                    let chosenFood = pickFood(state.travel);
+                    if (!chosenFood && autoBuyFood) {
+                        const buyCandidate = (state.travel.goods || [])
+                            .filter((g: any) => g.unlocked && !g.soldOut && FOOD_ID_SET.has(g.item?.id))
+                            .sort((a: any, b: any) => a.price - b.price || a.goodsId - b.goodsId)[0];
+                        if (buyCandidate) {
+                            try {
+                                const buyRes = await operateTravelActivity('buyGoods', { goodsId: buyCandidate.goodsId, num: 1 });
+                                if (buyRes?.activity) state = buyRes.activity;
+                                log('活动', `宠物游历：库存食物为空，自动补购「${buyCandidate.item.name}」×1`, {
+                                    module: 'task',
+                                    event: 'travel_daily',
+                                    result: 'ok',
+                                });
+                                chosenFood = pickFood(state.travel);
+                            } catch (buyErr: any) {
+                                logWarn('活动', `宠物游历自动补购食物跳过: ${buyErr?.message || buyErr}`);
+                            }
+                        } else {
+                            logDispatchSkipOnce('no_buyable_food', '宠物游历：库存食物为空，且游历商店暂无可补购食物，跳过自动派遣');
+                        }
+                    } else if (!chosenFood) {
+                        logDispatchSkipOnce('no_food_auto_buy_off', '宠物游历：行囊暂无可用游历食物，且未开启「游历自动补购食物」，跳过自动派遣');
+                    }
+
+                    if (chosenFood) {
+                        const chosenToy = (state.travel.toys || []).find((t: any) => t.count > 0) || null;
+                        const res = await operateTravelActivity('placeItem', {
+                            dogId: idleDog.dogId,
+                            foodId: chosenFood.id,
+                            foodCount: 1,
+                            toyId: chosenToy ? chosenToy.id : 0,
+                            toyCount: chosenToy ? 1 : 0,
+                        });
+                        if (res?.activity) state = res.activity;
+                        lastDispatchSkipKey = '';
+                        const toyDesc = chosenToy ? ` + 「${chosenToy.name}」` : '';
+                        log('活动', `宠物游历：自动派遣「${idleDog.name}」携带「${chosenFood.name}」${toyDesc}出发游历`, {
+                            module: 'task',
+                            event: 'travel_daily',
+                            result: 'ok',
+                        });
+                    }
                 }
             }
         }
+
+        const nextWakeAtMs = (autoDispatch || autoRewards)
+            ? computeTravelNextWakeAtMs(state.travel, state.serverTime || Date.now())
+            : 0;
+        return { nextWakeAtMs };
     } catch (error: any) {
         logWarn('活动', `川蜀纪行自动化巡检失败: ${error?.message || error}`);
+        return { nextWakeAtMs: 0 };
     }
 }
 

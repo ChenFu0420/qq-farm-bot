@@ -465,3 +465,82 @@ test('Full automation executes travel auto-buy/dispatch, card fragment unlock, m
         warehouse.getBag = origBag;
     }
 });
+
+test('Travel automation discovers owned idle dogs from GetDogInfo and computes wakeup timestamp', async () => {
+    await loadProto();
+    const network = require('../dist/utils/network');
+    const warehouse = require('../dist/services/warehouse');
+    const origSend = network.sendMsgAsync;
+    const origBag = warehouse.getBag;
+    const nowSec = Math.floor(Date.now() / 1000);
+    let dispatchedDogId = 0;
+
+    warehouse.getBag = async () => ({
+        item_bag: {
+            items: [{ id: 8010011, count: 2 }],
+        },
+    });
+
+    try {
+        network.sendMsgAsync = async (service, method, body) => {
+            if (service === 'gamepb.activitypb.ActivityService' && method === 'List') {
+                return { body: types.GrowthFundListReply.encode({ groups: [] }).finish() };
+            }
+            if (service === 'gamepb.dogpb.DogService' && method === 'GetDogInfo') {
+                return {
+                    body: types.GetDogInfoReply.encode({
+                        current_dog_id: 90003,
+                        dogs: [
+                            { id: 90001, field_7: 1 },
+                            { id: 90003, field_7: 1 },
+                        ],
+                    }).finish(),
+                };
+            }
+            if (service === 'gamepb.travelpb.TravelService') {
+                if (method === 'GetTravelInfo') {
+                    // 90001 处于疲劳期，而 90003 空闲但不在 travel_state 中
+                    return {
+                        body: types.TravelGetTravelInfoReply.encode({
+                            summary: {
+                                travel_profile: { level: 1, exp: 0 },
+                                travel_state: {
+                                    fatigue_until: [{ dog_id: 90001, fatigue_until: nowSec + 1800 }],
+                                    phase: dispatchedDogId ? [{ dog_id: dispatchedDogId, phase: 2 }] : [],
+                                    travel_end_s: dispatchedDogId ? nowSec + 1200 : 0,
+                                },
+                                items: [{ id: 8010011, count: dispatchedDogId ? 1 : 2 }],
+                            },
+                        }).finish(),
+                    };
+                }
+                if (method === 'GetMap') return { body: types.TravelGetMapReply.encode({ cities: [] }).finish() };
+                if (method === 'PlaceItem') {
+                    const req = types.TravelPlaceItemRequest.decode(body);
+                    dispatchedDogId = Number(req.dog_id);
+                    return { body: types.TravelPlaceItemReply.encode({}).finish() };
+                }
+            }
+            if (service === 'gamepb.cardbookpb.CardBookService') {
+                if (method === 'GetCardBook') return { body: types.CardBookGetCardBookReply.encode({ cards: [], books: [] }).finish() };
+                if (method === 'GetDailyQuota') return { body: types.CardBookGetDailyQuotaReply.encode({}).finish() };
+                if (method === 'GetCardInbox') return { body: types.CardBookGetCardInboxReply.encode({}).finish() };
+            }
+            throw new Error(`Unexpected RPC ${service}.${method}`);
+        };
+
+        delete require.cache[require.resolve('../dist/services/travel-activity')];
+        const travelSvc = require('../dist/services/travel-activity');
+        const res = await travelSvc.runTravelAutomation({
+            autoRewards: false,
+            autoDispatch: true,
+            autoBuyFood: false,
+            autoUnlockCard: false,
+        });
+        assert.equal(dispatchedDogId, 90003, 'should discover and dispatch owned idle dog 90003 when 90001 is fatigued');
+        assert.equal(res.nextWakeAtMs, (nowSec + 1200) * 1000 + 5000, 'should return travelEndAt + 5s wakeup timestamp');
+    } finally {
+        network.sendMsgAsync = origSend;
+        warehouse.getBag = origBag;
+    }
+});
